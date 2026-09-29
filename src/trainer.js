@@ -20,13 +20,62 @@ window.GTOTrainer = {
                 this.startTimer();
             }
         });
+
+        // Add Keyboard Shortcuts
+        document.addEventListener('keydown', (e) => {
+            // Check if trainer is active and not in an input/textarea
+            const trainerView = document.getElementById('trainer-view');
+            if (!trainerView || trainerView.classList.contains('hidden')) return;
+            if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+
+            const key = e.key.toLowerCase();
+            const feedbackHidden = document.getElementById('trainer-feedback').classList.contains('hidden');
+
+            if (feedbackHidden) {
+                // Answering phase
+                if (key === 'r') {
+                    const btn = document.getElementById('btn-raise');
+                    if (!btn.classList.contains('hidden')) btn.click();
+                } else if (key === 'f') {
+                    const btn = document.getElementById('btn-fold');
+                    if (!btn.classList.contains('hidden')) btn.click();
+                } else if (key === 'c') {
+                    const callBtn = document.getElementById('btn-call');
+                    const checkBtn = document.getElementById('btn-check');
+                    if (callBtn && !callBtn.classList.contains('hidden')) callBtn.click();
+                    else if (checkBtn && !checkBtn.classList.contains('hidden')) checkBtn.click();
+                } else if (key === 'b') {
+                    const btn = document.getElementById('btn-bet');
+                    if (!btn.classList.contains('hidden')) btn.click();
+                }
+            } else {
+                // Feedback phase
+                if (key === ' ' || key === 'enter') {
+                    e.preventDefault();
+                    document.getElementById('btn-next').click();
+                }
+            }
+        });
     },
 
     startTimer: function() {
         clearInterval(this.timerInterval);
         const timerBar = document.getElementById('timer-bar');
         const timerSettingEl = document.getElementById('trainer-timer-setting');
-        const durationTicks = timerSettingEl ? parseInt(timerSettingEl.value, 10) : 100;
+        const val = timerSettingEl ? timerSettingEl.value : 'smart';
+        
+        let durationTicks;
+        if (val === 'smart') {
+            if (!this.currentQuestion) durationTicks = 100;
+            else if (this.currentQuestion.type === 'postflop') durationTicks = 150;
+            else {
+                const pct = this.currentQuestion.raisePct;
+                if (pct === 100 || pct === 0) durationTicks = 40; // 4 seconds for trivial
+                else durationTicks = 150; // 15 seconds for mixed/hard
+            }
+        } else {
+            durationTicks = parseInt(val, 10);
+        }
         
         if (!timerBar) return;
         timerBar.style.transition = 'none';

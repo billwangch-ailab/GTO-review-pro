@@ -36,11 +36,55 @@ window.GTOViewer = {
                 pctSpan.style.display = 'none';
                 cell.appendChild(pctSpan);
 
-                cell.addEventListener('mouseenter', () => this.showDetails(hand));
+                cell.addEventListener('mouseenter', () => {
+                    if (!window.GTO.pinnedHand) this.showDetails(hand);
+                });
+
+                cell.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    if (window.GTO.pinnedHand === hand) {
+                        // Unpin
+                        window.GTO.pinnedHand = null;
+                        cell.style.boxShadow = '';
+                        cell.style.zIndex = '';
+                        const hoverDetails = document.getElementById('hover-details');
+                        if (hoverDetails) hoverDetails.style.opacity = '0.5';
+                    } else {
+                        // Unpin old
+                        if (window.GTO.pinnedHand) {
+                            const oldCell = document.querySelector(`.hand-cell[data-hand="${window.GTO.pinnedHand}"]`);
+                            if (oldCell) {
+                                oldCell.style.boxShadow = '';
+                                oldCell.style.zIndex = '';
+                            }
+                        }
+                        // Pin new
+                        window.GTO.pinnedHand = hand;
+                        cell.style.boxShadow = '0 0 0 3px #FBBF24, 0 0 15px rgba(251, 191, 36, 0.6)';
+                        cell.style.zIndex = '10';
+                        const hoverDetails = document.getElementById('hover-details');
+                        if (hoverDetails) hoverDetails.style.opacity = '1';
+                        this.showDetails(hand);
+                    }
+                });
 
                 container.appendChild(cell);
             }
         }
+
+        // Global click to unpin
+        document.addEventListener('click', (e) => {
+            if (window.GTO.pinnedHand && !e.target.closest('.hand-cell') && !e.target.closest('.hover-details')) {
+                const oldCell = document.querySelector(`.hand-cell[data-hand="${window.GTO.pinnedHand}"]`);
+                if (oldCell) {
+                    oldCell.style.boxShadow = '';
+                    oldCell.style.zIndex = '';
+                }
+                window.GTO.pinnedHand = null;
+                const hoverDetails = document.getElementById('hover-details');
+                if (hoverDetails) hoverDetails.style.opacity = '0.5';
+            }
+        });
     },
 
     calculateEv: function(hand, raisePct) {

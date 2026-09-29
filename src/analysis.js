@@ -52,6 +52,54 @@ window.GTOAnalysis = {
         });
         
         html += `</div>`;
+
+        // Generate Heatmap
+        html += `<h3 style="margin-top: 32px; color: var(--text-primary);">Mistake Heatmap</h3>`;
+        html += `<div class="matrix-container" style="margin-top: 16px;"><div class="range-matrix" id="heatmap-matrix">`;
+        
+        const handStats = {};
+        Object.values(mistakesObj).forEach(m => {
+            if (!handStats[m.hand]) handStats[m.hand] = { tries: 0, mistakes: 0 };
+            handStats[m.hand].tries += m.tries;
+            handStats[m.hand].mistakes += m.mistakes;
+        });
+
+        const ranks = window.GTO.ranks;
+        for (let i = 0; i < ranks.length; i++) {
+            for (let j = 0; j < ranks.length; j++) {
+                let hand = '';
+                if (i === j) hand = ranks[i] + ranks[j];
+                else if (i < j) hand = ranks[i] + ranks[j] + 's';
+                else hand = ranks[j] + ranks[i] + 'o';
+
+                const stats = handStats[hand];
+                let bgStyle = 'background-color: var(--bg-card);';
+                let opacity = 0;
+                let text = '';
+                
+                if (stats) {
+                    if (stats.mistakes > 0) {
+                        const errRate = stats.mistakes / stats.tries;
+                        // Intensity based on mistakes count and rate
+                        const intensity = Math.min(1, 0.3 + (stats.mistakes * 0.1) + (errRate * 0.4));
+                        bgStyle = `background-color: rgba(239, 68, 68, ${intensity}); box-shadow: inset 0 0 10px rgba(0,0,0,0.5);`;
+                        opacity = 1;
+                        text = `${stats.mistakes}`;
+                    } else if (stats.tries > 0) {
+                        bgStyle = `background-color: rgba(16, 185, 129, 0.4);`; // green for perfect
+                    }
+                }
+
+                html += `
+                    <div class="hand-cell" style="flex-direction: column !important; ${bgStyle} border: 1px solid rgba(255,255,255,0.05); position: relative;">
+                        <span style="z-index: 10; font-weight: 600;">${hand}</span>
+                        ${text ? `<span style="font-size: 10px; opacity: 0.9; margin-top: -2px; z-index: 10; font-weight: bold;">${text}x</span>` : ''}
+                    </div>
+                `;
+            }
+        }
+        
+        html += `</div></div>`;
         container.innerHTML = html;
     }
 };
