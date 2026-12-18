@@ -1,10 +1,59 @@
 window.GTOEditor = {
     isPainting: false,
+    brushRaise: 100,
+    brushCall: 0,
 
     init: function() {
         this.generateEditMatrix();
+        this.setupBrushControls();
         document.getElementById('btn-save-range')?.addEventListener('click', () => this.saveCustomRange());
         document.getElementById('btn-clear-range')?.addEventListener('click', () => this.clearEditor());
+    },
+
+    setupBrushControls: function() {
+        const presetSelect = document.getElementById('edit-action');
+        const raiseInput = document.getElementById('brush-raise');
+        const callInput = document.getElementById('brush-call');
+        const foldLabel = document.getElementById('brush-fold');
+
+        const syncInputs = (changed) => {
+            let r = Math.max(0, Math.min(100, parseInt(raiseInput?.value || 0, 10) || 0));
+            let c = Math.max(0, Math.min(100, parseInt(callInput?.value || 0, 10) || 0));
+            if (r + c > 100) {
+                if (changed === 'raise') c = 100 - r;
+                else r = 100 - c;
+            }
+            this.brushRaise = r;
+            this.brushCall = c;
+            if (raiseInput) raiseInput.value = r;
+            if (callInput) callInput.value = c;
+            if (foldLabel) foldLabel.textContent = 100 - r - c;
+        };
+
+        presetSelect?.addEventListener('change', (e) => {
+            const parts = e.target.value.split(',');
+            if (parts.length === 2) {
+                if (raiseInput) raiseInput.value = parseInt(parts[0], 10) || 0;
+                if (callInput) callInput.value = parseInt(parts[1], 10) || 0;
+                syncInputs('raise');
+            }
+        });
+
+        raiseInput?.addEventListener('input', () => syncInputs('raise'));
+        callInput?.addEventListener('input', () => syncInputs('call'));
+        syncInputs('raise');
+    },
+
+    applyCellVisual: function(cell, raise, call) {
+        const fold = Math.max(0, 100 - raise - call);
+        cell.dataset.raise = raise;
+        cell.dataset.call = call;
+        const rBar = cell.querySelector('.cell-bar-raise');
+        const cBar = cell.querySelector('.cell-bar-call');
+        const fBar = cell.querySelector('.cell-bar-fold');
+        if (rBar) rBar.style.width = `${raise}%`;
+        if (cBar) cBar.style.width = `${call}%`;
+        if (fBar) fBar.style.width = `${fold}%`;
     },
 
     generateEditMatrix: function() {
@@ -24,22 +73,27 @@ window.GTOEditor = {
                 else hand = ranks[r2] + ranks[r1] + 'o';
 
                 cell.dataset.hand = hand;
-                cell.dataset.val = '0';
+                cell.dataset.raise = '0';
+                cell.dataset.call = '0';
                 
                 const textSpan = document.createElement('span');
                 textSpan.textContent = hand;
                 cell.appendChild(textSpan);
 
-                const fillDiv = document.createElement('div');
-                fillDiv.className = 'fill';
-                fillDiv.style.height = '0%';
-                cell.appendChild(fillDiv);
+                const barsDiv = document.createElement('div');
+                barsDiv.className = 'cell-bars';
+                barsDiv.innerHTML = `
+                    <div class="cell-bar-raise" style="width: 0%"></div>
+                    <div class="cell-bar-call" style="width: 0%"></div>
+                    <div class="cell-bar-fold" style="width: 100%"></div>
+                `;
+                cell.appendChild(barsDiv);
 
-                cell.addEventListener('mousedown', (e) => {
+                cell.addEventListener('mousedown', () => {
                     this.isPainting = true;
                     this.paintCell(cell);
                 });
-                cell.addEventListener('mouseenter', (e) => {
+                cell.addEventListener('mouseenter', () => {
                     if (this.isPainting) this.paintCell(cell);
                 });
 
@@ -52,13 +106,7 @@ window.GTOEditor = {
     },
 
     paintCell: function(cell) {
-        const editAction = document.getElementById('edit-action').value;
-        cell.dataset.val = editAction;
-        const fill = cell.querySelector('.fill');
-        fill.style.height = `${editAction}%`;
-        if (editAction === '100') fill.style.backgroundColor = 'var(--color-raise)';
-        else if (editAction === '50') fill.style.backgroundColor = 'var(--color-mixed)';
-        else fill.style.backgroundColor = 'var(--color-fold)';
+        this.applyCellVisual(cell, this.brushRaise, this.brushCall);
     },
 
     loadRangeIntoEditor: function() {
@@ -69,23 +117,20 @@ window.GTOEditor = {
 
         document.querySelectorAll('#edit-matrix .hand-cell').forEach(cell => {
             const hand = cell.dataset.hand;
-            const val = rangeData[hand] || 0;
-            cell.dataset.val = val;
-            
-            const fill = cell.querySelector('.fill');
-            fill.style.height = `${val}%`;
-            if (val === 100) fill.style.backgroundColor = 'var(--color-raise)';
-            else if (val > 0) fill.style.backgroundColor = 'var(--color-mixed)';
-            else fill.style.backgroundColor = 'var(--color-fold)';
+            const norm = window.GTO.normalizeEntry
+                ? window.GTO.normalizeEntry(rangeData[hand])
+                : { raise: Number(rangeData[hand]) || 0, call: 0 };
+            this.applyCellVisual(cell, norm.raise, norm.call);
         });
     },
 
     saveCustomRange: function() {
         const rangeData = {};
         document.querySelectorAll('#edit-matrix .hand-cell').forEach(cell => {
-            const val = parseInt(cell.dataset.val, 10);
-            if (val > 0) {
-                rangeData[cell.dataset.hand] = val;
+            const raise = parseInt(cell.dataset.raise, 10) || 0;
+            const call = parseInt(cell.dataset.call, 10) || 0;
+            if (raise > 0 || call > 0) {
+                rangeData[cell.dataset.hand] = { raise, call, fold: Math.max(0, 100 - raise - call) };
             }
         });
 
@@ -93,18 +138,14 @@ window.GTOEditor = {
         if (!window.GTO.customRanges[window.GTO.currentGameType][window.GTO.currentAction]) window.GTO.customRanges[window.GTO.currentGameType][window.GTO.currentAction] = {};
         window.GTO.customRanges[window.GTO.currentGameType][window.GTO.currentAction][window.GTO.currentPosition] = rangeData;
 
-        window.GTO.saveMistakes(); // We don't save mistakes here, we use localStorage directly for custom ranges
         localStorage.setItem('GTO_CUSTOM_RANGES', JSON.stringify(window.GTO.customRanges));
-        alert('Custom range saved!');
+        alert('Custom frequency range saved!');
         window.GTO.triggerUpdate();
     },
 
     clearEditor: function() {
         document.querySelectorAll('#edit-matrix .hand-cell').forEach(cell => {
-            cell.dataset.val = '0';
-            const fill = cell.querySelector('.fill');
-            fill.style.height = '0%';
-            fill.style.backgroundColor = 'var(--color-fold)';
+            this.applyCellVisual(cell, 0, 0);
         });
     }
 };

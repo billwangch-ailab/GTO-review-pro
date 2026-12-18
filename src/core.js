@@ -3,13 +3,22 @@ const ranks = ['A', 'K', 'Q', 'J', 'T', '9', '8', '7', '6', '5', '4', '3', '2'];
 window.GTO = {
     ranks,
     currentRanges: null,
-    currentGameType: '6MAX',
+    currentGameType: '10MAX',
     currentAction: 'RFI',
     currentPosition: 'BTN',
+    startingStack: 800,
+    bigBlind: 10,
+    squidEnabled: true,
+    squidCount: 8,
+    squidPenalty: 160,
+    heroHasSquid: false,
+    squidRemaining: 4,
     customRanges: {},
     mistakes: {},
 
     init: async function() {
+        this.loadStackSettings();
+        this.loadSquidSettings();
         this.loadCustomRanges();
         this.loadMistakes();
         await this.loadData();
@@ -20,7 +29,9 @@ window.GTO = {
         this.setupNavigation();
         this.setupEventListeners();
         
+        this.updateStackUI();
         this.updateGameTypeUI();
+        this.updateSquidUI();
         if (window.GTOViewer) window.GTOViewer.updateUI();
     },
 
@@ -53,10 +64,253 @@ window.GTO = {
             if (!this.currentRanges['MTT_20BB'] && this.currentRanges['6MAX']) {
                 this.currentRanges['MTT_20BB'] = cloneAndTighten(this.currentRanges['6MAX'], 0.5);
             }
+            if (!this.currentRanges['10MAX']) {
+                const base = this.currentRanges['9MAX'] || this.currentRanges['6MAX'];
+                if (base) {
+                    const tenMax = JSON.parse(JSON.stringify(base));
+                    for (let act in tenMax) {
+                        const utg2 = tenMax[act]['UTG2'] || tenMax[act]['UTG'] || {};
+                        const lj = tenMax[act]['LJ'] || tenMax[act]['HJ'] || {};
+                        const mp = {};
+                        const allHands = new Set([...Object.keys(utg2), ...Object.keys(lj)]);
+                        allHands.forEach(h => {
+                            const v1 = utg2[h] || 0;
+                            const v2 = lj[h] || 0;
+                            const avg = Math.round((v1 + v2) / 2);
+                            if (avg > 0) mp[h] = avg >= 75 ? 100 : (avg >= 25 ? 50 : 0);
+                        });
+                        tenMax[act]['MP'] = mp;
+                    }
+                    this.currentRanges['10MAX'] = tenMax;
+                }
+            }
         } catch (e) {
             console.error('Failed to load ranges', e);
             this.currentRanges = { "6MAX": { "RFI": { "BTN": { "AA": 100 } } } };
         }
+    },
+
+    loadStackSettings: function() {
+        const saved = localStorage.getItem('GTO_STACK_SETTINGS');
+        if (saved) {
+            try {
+                const parsed = JSON.parse(saved);
+                if (parsed.startingStack > 0) this.startingStack = parsed.startingStack;
+                if (parsed.bigBlind > 0) this.bigBlind = parsed.bigBlind;
+            } catch (e) {}
+        }
+    },
+
+    saveStackSettings: function() {
+        localStorage.setItem('GTO_STACK_SETTINGS', JSON.stringify({
+            startingStack: this.startingStack,
+            bigBlind: this.bigBlind
+        }));
+    },
+
+    getEffectiveBB: function() {
+        const bb = this.bigBlind > 0 ? this.bigBlind : 10;
+        return this.startingStack / bb;
+    },
+
+    updateStackUI: function() {
+        const stackInput = document.getElementById('starting-stack');
+        const bbInput = document.getElementById('big-blind');
+        const badge = document.getElementById('effective-bb-badge');
+        if (stackInput && document.activeElement !== stackInput) stackInput.value = this.startingStack;
+        if (bbInput && document.activeElement !== bbInput) bbInput.value = this.bigBlind;
+        if (badge) badge.textContent = `${this.getEffectiveBB().toFixed(1)} BB`;
+    },
+
+    getTableSize: function() {
+        if (this.currentGameType === '10MAX') return 10;
+        if (this.currentGameType === '6MAX') return 6;
+        return 9;
+    },
+
+    loadSquidSettings: function() {
+        const saved = localStorage.getItem('GTO_SQUID_SETTINGS');
+        if (saved) {
+            try {
+                const p = JSON.parse(saved);
+                if (typeof p.squidEnabled === 'boolean') this.squidEnabled = p.squidEnabled;
+                if (p.squidCount > 0) this.squidCount = p.squidCount;
+                if (p.squidPenalty >= 0) this.squidPenalty = p.squidPenalty;
+                if (typeof p.heroHasSquid === 'boolean') this.heroHasSquid = p.heroHasSquid;
+                if (p.squidRemaining > 0) this.squidRemaining = p.squidRemaining;
+            } catch (e) {}
+        }
+    },
+
+    saveSquidSettings: function() {
+        localStorage.setItem('GTO_SQUID_SETTINGS', JSON.stringify({
+            squidEnabled: this.squidEnabled,
+            squidCount: this.squidCount,
+            squidPenalty: this.squidPenalty,
+            heroHasSquid: this.heroHasSquid,
+            squidRemaining: this.squidRemaining
+        }));
+    },
+
+    getSquidMetrics: function() {
+        const tableSize = this.getTableSize();
+        const totalSquids = Math.min(Math.max(1, this.squidCount), tableSize - 1);
+        const losers = Math.max(1, tableSize - totalSquids);
+        const penalty = Math.max(0, this.squidPenalty);
+        const totalPool = losers * penalty;
+        const rewardPts = totalPool / totalSquids;
+        const swingPts = penalty + rewardPts;
+        const bb = this.bigBlind > 0 ? this.bigBlind : 10;
+        const swingBB = swingPts / bb;
+        const remaining = Math.min(Math.max(1, this.squidRemaining), totalSquids);
+        const unSquiddedPlayers = remaining + losers;
+        const loseProb = losers / unSquiddedPlayers;
+
+        return {
+            enabled: this.squidEnabled,
+            tableSize,
+            totalSquids,
+            losers,
+            penalty,
+            totalPool,
+            rewardPts,
+            swingPts,
+            swingBB,
+            remaining,
+            unSquiddedPlayers,
+            loseProb,
+            heroHasSquid: this.heroHasSquid
+        };
+    },
+
+    updateSquidUI: function() {
+        const m = this.getSquidMetrics();
+        const toggle = document.getElementById('squid-enabled');
+        const controls = document.getElementById('squid-controls');
+        const countInput = document.getElementById('squid-count');
+        const penaltyInput = document.getElementById('squid-penalty');
+        const swingBadge = document.getElementById('squid-swing-badge');
+        const summary = document.getElementById('squid-value-summary');
+        const slider = document.getElementById('squid-remaining');
+        const remLabel = document.getElementById('squid-remaining-label');
+
+        if (toggle) toggle.checked = m.enabled;
+        if (controls) controls.style.display = m.enabled ? 'block' : 'none';
+        if (countInput) {
+            countInput.max = m.tableSize - 1;
+            if (document.activeElement !== countInput) countInput.value = m.totalSquids;
+        }
+        if (penaltyInput && document.activeElement !== penaltyInput) penaltyInput.value = m.penalty;
+        if (swingBadge) {
+            swingBadge.textContent = m.enabled ? `價值 ${m.swingPts.toFixed(0)} 點` : '關閉';
+        }
+        if (summary) {
+            summary.textContent = `${m.losers} 人各付 ${m.penalty} 點 (共 ${m.totalPool} 點) → ${m.totalSquids} 人平分各 +${m.rewardPts.toFixed(0)} 點`;
+        }
+        if (slider) {
+            slider.max = m.totalSquids;
+            slider.value = m.remaining;
+        }
+        if (remLabel) {
+            remLabel.textContent = `剩 ${m.remaining} / ${m.totalSquids} 條 (${m.unSquiddedPlayers} 人搶 ${m.remaining} 條)`;
+        }
+        document.querySelectorAll('.squid-status-btn').forEach(btn => {
+            const isSafe = btn.dataset.squidStatus === 'safe';
+            btn.classList.toggle('active', isSafe === m.heroHasSquid);
+        });
+    },
+
+    getHandStrengthScore: function(hand) {
+        const r1 = this.ranks.indexOf(hand[0]);
+        const r2 = this.ranks.indexOf(hand[1]);
+        const isPair = hand.length === 2;
+        const isSuited = hand.endsWith('s');
+        let score = (24 - (r1 + r2)) * 2.8;
+        if (isPair) score += 26 - r1 * 0.7;
+        if (isSuited) score += 10;
+        const gap = Math.abs(r1 - r2);
+        if (!isPair && gap <= 2) score += (3 - gap) * 3.5;
+        if (r1 === 0) score += 8; // Ace blocker bonus
+        return Math.max(5, Math.min(100, score));
+    },
+
+    normalizeEntry: function(entry) {
+        if (entry && typeof entry === 'object') {
+            const raise = Math.max(0, Math.min(100, Number(entry.raise) || 0));
+            const call = Math.max(0, Math.min(100 - raise, Number(entry.call) || 0));
+            const fold = Math.max(0, 100 - raise - call);
+            return { raise, call, fold };
+        }
+        const raise = Math.max(0, Math.min(100, Number(entry) || 0));
+        return { raise, call: 0, fold: 100 - raise };
+    },
+
+    getHandStrategy: function(hand) {
+        const rangeData = this.getRangeData();
+        const base = this.normalizeEntry(rangeData[hand]);
+        let raise = base.raise;
+        let call = base.call;
+
+        const strength = this.getHandStrengthScore(hand);
+        const posMultMap = {
+            'UTG': 0.82, 'UTG1': 0.85, 'UTG2': 0.88, 'MP': 0.91,
+            'LJ': 0.95, 'HJ': 1.00, 'CO': 1.06, 'BTN': 1.15, 'SB': 0.96, 'BB': 0.92
+        };
+        const posMult = posMultMap[this.currentPosition] || 1.0;
+        const effBB = this.getEffectiveBB();
+        const stackFactor = Math.min(1.25, Math.max(0.65, 0.75 + (effBB / 100) * 0.25));
+
+        const activePct = (raise + call) / 100;
+        const baseEvBB = activePct > 0
+            ? Math.max(0.05, ((strength / 100) * 2.6 + activePct * 0.45) * posMult * stackFactor)
+            : 0;
+
+        let squidDeltaBB = 0;
+        const m = this.getSquidMetrics();
+
+        if (m.enabled && m.swingPts > 0) {
+            // Pressure scales with swing value relative to buy-in and probability of losing squid
+            const stackRatio = m.swingPts / Math.max(100, this.startingStack);
+            const pressure = Math.min(1.6, (0.35 + m.loseProb * 1.15) * (stackRatio / 0.25));
+
+            if (!m.heroHasSquid) {
+                // Hunting for squid: winning a pot secures +swingBB! Widen range & raise/call more.
+                const winPotChance = Math.min(0.65, (strength / 100) * 0.42 * posMult);
+                squidDeltaBB = m.swingBB * winPotChance * (0.12 + 0.35 * m.loseProb);
+
+                if (raise + call === 0 && strength >= 56 - pressure * 14) {
+                    const boost = Math.min(100, Math.round((strength - (54 - pressure * 14)) * 2.6));
+                    if (this.currentAction === 'RFI') {
+                        raise = Math.min(100, Math.round(boost / 5) * 5);
+                    } else {
+                        call = Math.min(80, Math.round(boost * 0.7 / 5) * 5);
+                        raise = Math.min(100 - call, Math.round(boost * 0.3 / 5) * 5);
+                    }
+                } else if (raise > 0 && raise < 100) {
+                    const add = Math.round(25 * pressure / 5) * 5;
+                    raise = Math.min(100 - call, raise + add);
+                }
+            } else {
+                // Already safe (has squid): opponents over-bluff; tighten marginal RFI bluffs, trap/call more vs opens
+                squidDeltaBB = (raise + call > 0)
+                    ? m.swingBB * 0.04 * (strength / 100) * m.loseProb
+                    : 0;
+
+                if (this.currentAction === 'RFI' && raise > 0 && raise < 100 && strength < 68) {
+                    raise = Math.max(0, raise - Math.round(15 * pressure / 5) * 5);
+                } else if (this.currentAction !== 'RFI' && raise > 0 && raise < 100 && strength >= 60) {
+                    const shiftToCall = Math.min(raise, Math.round(20 * pressure / 5) * 5);
+                    raise -= shiftToCall;
+                    call = Math.min(100 - raise, call + shiftToCall);
+                }
+            }
+        }
+
+        const fold = Math.max(0, 100 - raise - call);
+        const totalEvBB = (raise + call > 0) ? Math.max(0, baseEvBB + squidDeltaBB) : 0;
+        const totalEvPts = totalEvBB * (this.bigBlind > 0 ? this.bigBlind : 10);
+
+        return { raise, call, fold, baseEvBB, squidDeltaBB, totalEvBB, totalEvPts };
     },
 
     loadCustomRanges: function() {
@@ -96,27 +350,40 @@ window.GTO = {
     },
 
     updateGameTypeUI: function() {
-        const is9Max = this.currentGameType !== '6MAX';
+        const is10Max = this.currentGameType === '10MAX';
+        const is6Max = this.currentGameType === '6MAX';
+        const is9Max = !is10Max && !is6Max;
+
         const table = document.querySelector('.poker-table');
         if (table) {
+            table.classList.toggle('is-10max', is10Max);
             table.classList.toggle('is-9max', is9Max);
-            table.classList.toggle('is-6max', !is9Max);
+            table.classList.toggle('is-6max', is6Max);
+            const label = table.querySelector('.community-cards.placeholder span');
+            if (label) label.textContent = is10Max ? '10-Max' : (is6Max ? '6-Max' : '9-Max');
         }
         
-        const extraSeats = ['UTG1', 'UTG2', 'LJ'];
-        extraSeats.forEach(pos => {
+        const nineMaxSeats = ['UTG1', 'UTG2', 'LJ'];
+        nineMaxSeats.forEach(pos => {
+            const show = is10Max || is9Max;
             const btn = document.querySelector(`.pos-btn[data-pos="${pos}"]`);
             const seat = document.querySelector(`.seat[data-pos="${pos}"]`);
-            if (btn) btn.style.display = is9Max ? 'block' : 'none';
-            if (seat) seat.style.display = is9Max ? 'flex' : 'none';
+            if (btn) btn.style.display = show ? 'block' : 'none';
+            if (seat) seat.style.display = show ? 'flex' : 'none';
         });
 
-        if (!is9Max && extraSeats.includes(this.currentPosition)) {
+        const mpBtn = document.querySelector('.pos-btn[data-pos="MP"]');
+        const mpSeat = document.querySelector('.seat[data-pos="MP"]');
+        if (mpBtn) mpBtn.style.display = is10Max ? 'block' : 'none';
+        if (mpSeat) mpSeat.style.display = is10Max ? 'flex' : 'none';
+
+        const hiddenPositions = is6Max ? ['UTG1', 'UTG2', 'MP', 'LJ'] : (is9Max ? ['MP'] : []);
+        if (hiddenPositions.includes(this.currentPosition)) {
             this.currentPosition = 'UTG';
             document.querySelectorAll('.pos-btn').forEach(b => b.classList.remove('active'));
-            document.querySelector(`.pos-btn[data-pos="UTG"]`).classList.add('active');
+            document.querySelector(`.pos-btn[data-pos="UTG"]`)?.classList.add('active');
             document.querySelectorAll('.seat').forEach(s => s.classList.remove('active'));
-            document.querySelector(`.seat[data-pos="UTG"]`).classList.add('active');
+            document.querySelector(`.seat[data-pos="UTG"]`)?.classList.add('active');
         }
     },
 
@@ -125,7 +392,78 @@ window.GTO = {
         gameTypeSelect?.addEventListener('change', (e) => {
             this.currentGameType = e.target.value;
             this.updateGameTypeUI();
+            this.updateSquidUI();
             this.triggerUpdate();
+        });
+
+        const stackInput = document.getElementById('starting-stack');
+        stackInput?.addEventListener('input', (e) => {
+            const val = parseFloat(e.target.value);
+            if (!isNaN(val) && val > 0) {
+                this.startingStack = val;
+                this.saveStackSettings();
+                this.updateStackUI();
+                this.triggerUpdate();
+            }
+        });
+
+        const bbInput = document.getElementById('big-blind');
+        bbInput?.addEventListener('input', (e) => {
+            const val = parseFloat(e.target.value);
+            if (!isNaN(val) && val > 0) {
+                this.bigBlind = val;
+                this.saveStackSettings();
+                this.updateStackUI();
+                this.triggerUpdate();
+            }
+        });
+
+        // Squid Game Event Listeners
+        document.getElementById('squid-enabled')?.addEventListener('change', (e) => {
+            this.squidEnabled = e.target.checked;
+            this.saveSquidSettings();
+            this.updateSquidUI();
+            this.triggerUpdate();
+        });
+
+        document.getElementById('squid-count')?.addEventListener('input', (e) => {
+            const val = parseInt(e.target.value, 10);
+            if (!isNaN(val) && val >= 1) {
+                this.squidCount = Math.min(val, this.getTableSize() - 1);
+                if (this.squidRemaining > this.squidCount) this.squidRemaining = this.squidCount;
+                this.saveSquidSettings();
+                this.updateSquidUI();
+                this.triggerUpdate();
+            }
+        });
+
+        document.getElementById('squid-penalty')?.addEventListener('input', (e) => {
+            const val = parseFloat(e.target.value);
+            if (!isNaN(val) && val >= 0) {
+                this.squidPenalty = val;
+                this.saveSquidSettings();
+                this.updateSquidUI();
+                this.triggerUpdate();
+            }
+        });
+
+        document.querySelectorAll('.squid-status-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                this.heroHasSquid = btn.dataset.squidStatus === 'safe';
+                this.saveSquidSettings();
+                this.updateSquidUI();
+                this.triggerUpdate();
+            });
+        });
+
+        document.getElementById('squid-remaining')?.addEventListener('input', (e) => {
+            const val = parseInt(e.target.value, 10);
+            if (!isNaN(val) && val >= 1) {
+                this.squidRemaining = val;
+                this.saveSquidSettings();
+                this.updateSquidUI();
+                this.triggerUpdate();
+            }
         });
 
         const actionSelect = document.getElementById('action-before');
@@ -134,17 +472,24 @@ window.GTO = {
             this.triggerUpdate();
         });
 
-        const posBtns = document.querySelectorAll('.pos-btn');
-        posBtns.forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                posBtns.forEach(b => b.classList.remove('active'));
-                e.target.classList.add('active');
-                this.currentPosition = e.target.dataset.pos;
-                document.querySelectorAll('.seat').forEach(s => s.classList.remove('active'));
-                const seat = document.querySelector(`.seat[data-pos="${this.currentPosition}"]`);
-                if (seat) seat.classList.add('active');
-                this.triggerUpdate();
+        const selectPosition = (pos) => {
+            this.currentPosition = pos;
+            document.querySelectorAll('.pos-btn').forEach(b => {
+                b.classList.toggle('active', b.dataset.pos === pos);
             });
+            document.querySelectorAll('.seat').forEach(s => {
+                s.classList.toggle('active', s.dataset.pos === pos);
+            });
+            this.triggerUpdate();
+        };
+
+        document.querySelectorAll('.pos-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => selectPosition(e.target.dataset.pos));
+        });
+
+        document.querySelectorAll('.seat').forEach(seat => {
+            seat.style.cursor = 'pointer';
+            seat.addEventListener('click', (e) => selectPosition(e.target.dataset.pos));
         });
     },
 

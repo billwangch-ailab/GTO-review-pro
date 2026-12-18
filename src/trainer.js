@@ -174,9 +174,9 @@ window.GTOTrainer = {
                 else if (r1 < r2) h = ranks[r1] + ranks[r2] + 's';
                 else h = ranks[r2] + ranks[r1] + 'o';
                 
-                const pct = rangeData[h] || 0;
-                if (pct === 100) pureRaises.push(h);
-                else if (pct === 0) pureFolds.push(h);
+                const norm = window.GTO.normalizeEntry ? window.GTO.normalizeEntry(rangeData[h]) : { raise: Number(rangeData[h]) || 0, call: 0, fold: 100 - (Number(rangeData[h]) || 0) };
+                if (norm.raise === 100 || norm.call === 100) pureRaises.push(h);
+                else if (norm.fold === 100) pureFolds.push(h);
                 else mixedHands.push(h);
             }
         }
@@ -190,14 +190,16 @@ window.GTOTrainer = {
         else targetCategory = [...pureRaises, ...pureFolds, ...mixedHands];
 
         const hand = targetCategory[Math.floor(Math.random() * targetCategory.length)];
-        const raisePct = rangeData[hand] || 0;
+        const norm = window.GTO.normalizeEntry ? window.GTO.normalizeEntry(rangeData[hand]) : { raise: Number(rangeData[hand]) || 0, call: 0, fold: 100 - (Number(rangeData[hand]) || 0) };
 
         this.currentQuestion = {
             gameType: gType,
             action: act,
             position: pos,
             hand: hand,
-            raisePct: raisePct,
+            raisePct: norm.raise,
+            callPct: norm.call,
+            foldPct: norm.fold,
             type: 'preflop'
         };
 
@@ -234,20 +236,21 @@ window.GTOTrainer = {
             }
             window.GTO.recordMistake(`Postflop_${this.currentQuestion.street}`, this.currentQuestion.hand, isCorrect);
         } else {
-            const raisePct = this.currentQuestion.raisePct;
+            const raisePct = this.currentQuestion.raisePct || 0;
+            const callPct = this.currentQuestion.callPct || 0;
+            const foldPct = this.currentQuestion.foldPct !== undefined ? this.currentQuestion.foldPct : (100 - raisePct - callPct);
+            const freqSummary = `Raise ${raisePct}% / Call ${callPct}% / Fold ${foldPct}%`;
+
             if (userAction === 'timeout') {
-                correctStr = `Time's up! GTO strategy is to ${raisePct === 100 ? 'raise 100%' : (raisePct === 0 ? 'fold 100%' : `raise ${raisePct}%`)}`;
+                correctStr = `Time's up! GTO strategy is ${freqSummary}`;
             } else {
-                if (raisePct === 100) {
-                    if (userAction === 'raise') isCorrect = true;
-                    correctStr = 'raise 100% of the time';
-                } else if (raisePct === 0) {
-                    if (userAction === 'fold') isCorrect = true;
-                    correctStr = 'fold 100% of the time';
-                } else {
-                    isCorrect = true;
-                    correctStr = `mix it up! Raise ${raisePct}%, Fold ${100 - raisePct}%`;
-                }
+                const actionMap = { raise: raisePct, call: callPct, fold: foldPct };
+                const chosenPct = actionMap[userAction] || 0;
+                if (chosenPct > 0) isCorrect = true;
+                if (raisePct === 100) correctStr = 'raise 100% of the time';
+                else if (callPct === 100) correctStr = 'call 100% of the time';
+                else if (foldPct === 100) correctStr = 'fold 100% of the time';
+                else correctStr = `mix it up (${freqSummary})`;
             }
             const scenarioId = `${this.currentQuestion.gameType}_${this.currentQuestion.position}_${this.currentQuestion.action}`;
             window.GTO.recordMistake(scenarioId, this.currentQuestion.hand, isCorrect);

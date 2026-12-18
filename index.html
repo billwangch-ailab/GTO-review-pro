@@ -35,20 +35,76 @@
             <div class="control-group">
                 <label>Game Type</label>
                 <select class="premium-select" id="game-type">
-                    <option value="6MAX">6-Max Cash Game</option>
+                    <option value="10MAX" selected>10-Max Full Ring</option>
                     <option value="9MAX">9-Max Full Ring</option>
+                    <option value="6MAX">6-Max Cash Game</option>
                     <option value="MTT_20BB">MTT 20BB</option>
                     <option value="MTT_40BB">MTT 40BB</option>
                 </select>
             </div>
 
             <div class="control-group">
+                <div class="label-row">
+                    <label>Stack & Blinds</label>
+                    <span class="stack-bb-badge" id="effective-bb-badge">80.0 BB</span>
+                </div>
+                <div class="stack-inputs-grid">
+                    <div class="stack-input-item">
+                        <span class="mini-label">起始買入 (點)</span>
+                        <input type="number" class="premium-input" id="starting-stack" value="800" min="10" step="50">
+                    </div>
+                    <div class="stack-input-item">
+                        <span class="mini-label">大盲 BB (點)</span>
+                        <input type="number" class="premium-input" id="big-blind" value="10" min="1" step="1">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Squid Game (有限魷魚機制) -->
+            <div class="control-group squid-panel">
+                <div class="squid-header">
+                    <label class="squid-toggle-label" for="squid-enabled">
+                        <input type="checkbox" id="squid-enabled" checked>
+                        <span>🦑 有限魷魚模式</span>
+                    </label>
+                    <span class="squid-swing-badge" id="squid-swing-badge">200 點</span>
+                </div>
+                <div id="squid-controls">
+                    <div class="stack-inputs-grid" style="margin-top: 8px;">
+                        <div class="stack-input-item">
+                            <span class="mini-label">總魷魚數 (條)</span>
+                            <input type="number" class="premium-input" id="squid-count" value="8" min="1" max="9" step="1">
+                        </div>
+                        <div class="stack-input-item">
+                            <span class="mini-label">未拿罰金 (點)</span>
+                            <input type="number" class="premium-input" id="squid-penalty" value="160" min="0" step="10">
+                        </div>
+                    </div>
+                    <div class="squid-summary" id="squid-value-summary">
+                        2 人各付 160 點 → 8 人平分各 +40 點
+                    </div>
+                    <div class="squid-status-group">
+                        <button type="button" class="squid-status-btn active" data-squid-status="hunting">未上岸 (搶魷魚)</button>
+                        <button type="button" class="squid-status-btn" data-squid-status="safe">已上岸 (已有)</button>
+                    </div>
+                    <div class="squid-slider-wrap">
+                        <div class="label-row" style="margin-bottom: 4px;">
+                            <span class="mini-label">場上剩餘魷魚</span>
+                            <span class="mini-label" id="squid-remaining-label" style="color: #FBBF24; font-weight: 600;">剩 4 / 8 條 (6 人搶 4 條)</span>
+                        </div>
+                        <input type="range" class="squid-slider" id="squid-remaining" min="1" max="8" value="4">
+                    </div>
+                </div>
+            </div>
+
+            <div class="control-group">
                 <label>Hero Position</label>
                 <div class="position-selector" id="position-selector">
                     <button class="pos-btn" data-pos="UTG">UTG</button>
-                    <button class="pos-btn" data-pos="UTG1" style="display:none;">UTG+1</button>
-                    <button class="pos-btn" data-pos="UTG2" style="display:none;">UTG+2</button>
-                    <button class="pos-btn" data-pos="LJ" style="display:none;">LJ</button>
+                    <button class="pos-btn" data-pos="UTG1">UTG+1</button>
+                    <button class="pos-btn" data-pos="UTG2">UTG+2</button>
+                    <button class="pos-btn" data-pos="MP">MP</button>
+                    <button class="pos-btn" data-pos="LJ">LJ</button>
                     <button class="pos-btn" data-pos="HJ">HJ</button>
                     <button class="pos-btn" data-pos="CO">CO</button>
                     <button class="pos-btn active" data-pos="BTN">BTN</button>
@@ -68,18 +124,19 @@
 
             <!-- Mini Poker Table Graphic -->
             <div class="poker-table-container">
-                <div class="poker-table is-6max">
+                <div class="poker-table is-10max">
                     <div class="table-felt">
                         <div class="table-logo">♠️ GTO</div>
                         <div class="community-cards placeholder">
-                            <span>Table</span>
+                            <span>10-Max</span>
                         </div>
                     </div>
                     <!-- Seats -->
                     <div class="seat utg" data-pos="UTG">UTG</div>
-                    <div class="seat utg1" data-pos="UTG1" style="display:none;">U1</div>
-                    <div class="seat utg2" data-pos="UTG2" style="display:none;">U2</div>
-                    <div class="seat lj" data-pos="LJ" style="display:none;">LJ</div>
+                    <div class="seat utg1" data-pos="UTG1">U1</div>
+                    <div class="seat utg2" data-pos="UTG2">U2</div>
+                    <div class="seat mp" data-pos="MP">MP</div>
+                    <div class="seat lj" data-pos="LJ">LJ</div>
                     <div class="seat hj" data-pos="HJ">HJ</div>
                     <div class="seat co" data-pos="CO">CO</div>
                     <div class="seat btn active" data-pos="BTN">BTN</div>
@@ -107,15 +164,33 @@
                     </div>
                 </div>
 
-                <!-- Hover Details Panel -->
-                <div class="hover-details" id="hover-details" style="margin-top: 0; margin-bottom: 24px;">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-                        <div class="hover-hand" style="margin-bottom: 0;">Select a hand</div>
-                        <div style="text-align: right;">
-                            <div class="hover-equity" id="hover-equity" style="font-size: 12px; color: var(--text-secondary); margin-bottom: 2px;">Win Rate: --%</div>
-                            <div class="hover-ev" id="hover-ev" style="font-size: 14px; font-weight: 700; color: #10B981;">EV: +0.00</div>
+                <div class="matrix-container">
+                    <div class="range-matrix" id="range-matrix">
+                        <!-- Matrix cells will be generated by JS -->
+                    </div>
+                    <div class="legend">
+                        <div class="legend-item">
+                            <div class="color-box color-raise"></div>
+                            <span>Raise</span>
+                        </div>
+                        <div class="legend-item">
+                            <div class="color-box color-call"></div>
+                            <span>Call</span>
+                        </div>
+                        <div class="legend-item">
+                            <div class="color-box color-fold"></div>
+                            <span>Fold</span>
                         </div>
                     </div>
+                </div>
+
+                <!-- Hover Details Panel -->
+                <div class="hover-details" id="hover-details">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                        <div class="hover-hand" style="margin-bottom: 0;">Select a hand</div>
+                        <div class="hover-ev" id="hover-ev" style="font-size: 14px; font-weight: 700; color: #10B981;">EV: +0.00 BB</div>
+                    </div>
+                    <div class="hover-squid-note" id="hover-squid-note"></div>
                     <div class="hover-actions">
                         <div class="action-bar-container">
                             <div class="action-bar-label">Raise</div>
@@ -125,31 +200,18 @@
                             <div class="action-bar-pct" id="hover-raise-pct">0%</div>
                         </div>
                         <div class="action-bar-container">
+                            <div class="action-bar-label">Call</div>
+                            <div class="action-bar-bg">
+                                <div class="action-bar-fill fill-call" style="width: 0%" id="hover-call-fill"></div>
+                            </div>
+                            <div class="action-bar-pct" id="hover-call-pct">0%</div>
+                        </div>
+                        <div class="action-bar-container">
                             <div class="action-bar-label">Fold</div>
                             <div class="action-bar-bg">
                                 <div class="action-bar-fill fill-fold" style="width: 100%" id="hover-fold-fill"></div>
                             </div>
                             <div class="action-bar-pct" id="hover-fold-pct">100%</div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="matrix-container">
-                    <div class="range-matrix" id="range-matrix">
-                        <!-- Matrix cells will be generated by JS -->
-                    </div>
-                    <div class="legend">
-                        <div class="legend-item">
-                            <div class="color-box color-raise"></div>
-                            <span>Raise (100%)</span>
-                        </div>
-                        <div class="legend-item">
-                            <div class="color-box color-mixed"></div>
-                            <span>Mixed (50%)</span>
-                        </div>
-                        <div class="legend-item">
-                            <div class="color-box color-fold"></div>
-                            <span>Fold (0%)</span>
                         </div>
                     </div>
                 </div>
@@ -242,16 +304,30 @@
                     <!-- Injected by JS -->
                 </div>
 
-                <div class="analysis-header" style="border-top: 1px solid var(--border-color); padding-top: 32px;">
-                    <h2>Custom Range Editor</h2>
-                    <div class="editor-controls">
-                        <select class="premium-select" id="edit-action">
-                            <option value="100">Raise (100%)</option>
-                            <option value="50">Mixed (50%)</option>
-                            <option value="0">Fold (0%)</option>
+                <div class="analysis-header" style="border-top: 1px solid var(--border-color); padding-top: 32px; flex-direction: column; align-items: flex-start; gap: 12px; width: 100%; max-width: 700px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; width: 100%; flex-wrap: wrap; gap: 10px;">
+                        <h2>Custom Frequency Editor (頻率配置編輯器)</h2>
+                        <div class="editor-controls">
+                            <button class="action-btn" id="btn-save-range">Save Range</button>
+                            <button class="action-btn" id="btn-clear-range">Clear</button>
+                        </div>
+                    </div>
+                    <div class="freq-brush-bar">
+                        <select class="premium-select" id="edit-action" style="min-width: 185px;">
+                            <option value="100,0">Raise 100%</option>
+                            <option value="75,0">Raise 75% / Fold 25%</option>
+                            <option value="50,50">Raise 50% / Call 50%</option>
+                            <option value="50,0">Raise 50% / Fold 50%</option>
+                            <option value="25,75">Raise 25% / Call 75%</option>
+                            <option value="0,100">Call 100%</option>
+                            <option value="0,50">Call 50% / Fold 50%</option>
+                            <option value="0,0">Fold 100%</option>
                         </select>
-                        <button class="action-btn" id="btn-save-range">Save Range</button>
-                        <button class="action-btn" id="btn-clear-range">Clear</button>
+                        <div class="freq-custom-inputs">
+                            <label class="freq-pill raise">R <input type="number" id="brush-raise" min="0" max="100" step="5" value="100">%</label>
+                            <label class="freq-pill call">C <input type="number" id="brush-call" min="0" max="100" step="5" value="0">%</label>
+                            <span class="freq-pill fold">F <strong id="brush-fold">0</strong>%</span>
+                        </div>
                     </div>
                 </div>
                 <div class="matrix-container">

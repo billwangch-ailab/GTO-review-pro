@@ -25,10 +25,14 @@ window.GTOViewer = {
                 textSpan.textContent = hand;
                 cell.appendChild(textSpan);
 
-                const fillDiv = document.createElement('div');
-                fillDiv.className = 'fill';
-                fillDiv.style.height = '0%';
-                cell.appendChild(fillDiv);
+                const barsDiv = document.createElement('div');
+                barsDiv.className = 'cell-bars';
+                barsDiv.innerHTML = `
+                    <div class="cell-bar-raise" style="width: 0%"></div>
+                    <div class="cell-bar-call" style="width: 0%"></div>
+                    <div class="cell-bar-fold" style="width: 100%"></div>
+                `;
+                cell.appendChild(barsDiv);
 
                 const pctSpan = document.createElement('span');
                 pctSpan.className = 'cell-pct';
@@ -87,17 +91,6 @@ window.GTOViewer = {
         });
     },
 
-    calculateEv: function(hand, raisePct) {
-        if (raisePct <= 0) return "0.00";
-        const r1 = window.GTO.ranks.indexOf(hand[0]);
-        const r2 = window.GTO.ranks.indexOf(hand[1]);
-        const rankSum = r1 + r2;
-        const posIndex = ['UTG', 'UTG1', 'UTG2', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'].indexOf(window.GTO.currentPosition);
-        const posMultiplier = 1 + (Math.max(0, posIndex) * 0.1);
-        const baseEv = Math.max(0.05, (20 - rankSum) * 0.12 * posMultiplier + (raisePct / 100) * 0.5);
-        return baseEv.toFixed(2);
-    },
-
     updateUI: function() {
         const actionNames = { 'RFI': 'RFI', 'VS_OPEN': 'vs Open', 'VS_3BET': 'vs 3-Bet' };
         const titleEl = document.getElementById('current-range-title');
@@ -105,30 +98,46 @@ window.GTOViewer = {
         if (titleEl) titleEl.textContent = `${window.GTO.currentPosition} ${actionNames[window.GTO.currentAction]} Range`;
         
         if (subTitleEl) {
-            if (window.GTO.currentGameType === 'MTT_20BB') subTitleEl.textContent = '20BB Effective (Tighter ranges)';
-            else if (window.GTO.currentGameType === 'MTT_40BB') subTitleEl.textContent = '40BB Effective (Medium depth)';
-            else subTitleEl.textContent = '100BB Effective, 2.5bb Open Size';
+            const stack = window.GTO.startingStack || 800;
+            const bb = window.GTO.bigBlind || 10;
+            const effBB = window.GTO.getEffectiveBB ? window.GTO.getEffectiveBB() : 80;
+            const m = window.GTO.getSquidMetrics ? window.GTO.getSquidMetrics() : null;
+            const squidTag = (m && m.enabled)
+                ? ` | 🦑 ${m.heroHasSquid ? '已上岸' : '未上岸'} (剩 ${m.remaining}/${m.totalSquids} 條，價值 ${m.swingPts.toFixed(0)} 點)`
+                : '';
+
+            if (window.GTO.currentGameType === 'MTT_20BB') {
+                subTitleEl.textContent = `20BB Effective (MTT Short Stack) | 買入 ${stack} 點${squidTag}`;
+            } else if (window.GTO.currentGameType === 'MTT_40BB') {
+                subTitleEl.textContent = `40BB Effective (MTT Medium Depth) | 買入 ${stack} 點${squidTag}`;
+            } else {
+                const tableLabel = window.GTO.currentGameType === '10MAX' ? '10-Max' : (window.GTO.currentGameType === '9MAX' ? '9-Max' : '6-Max');
+                subTitleEl.textContent = `${tableLabel} | 買入 ${stack} 點 (${effBB.toFixed(1)}BB)${squidTag}`;
+            }
         }
 
-        const rangeData = window.GTO.getRangeData();
         let totalWeight = 0;
-        let raiseWeight = 0;
+        let activeWeight = 0;
 
         document.querySelectorAll('#range-matrix .hand-cell').forEach(cell => {
             const hand = cell.dataset.hand;
-            const raisePct = rangeData[hand] || 0;
+            const strat = window.GTO.getHandStrategy(hand);
             
-            const fill = cell.querySelector('.fill');
-            fill.style.height = `${raisePct}%`;
-            
-            if (raisePct === 100) fill.style.backgroundColor = 'var(--color-raise)';
-            else if (raisePct > 0) fill.style.backgroundColor = 'var(--color-mixed)';
-            else fill.style.backgroundColor = 'var(--color-fold)';
+            const rBar = cell.querySelector('.cell-bar-raise');
+            const cBar = cell.querySelector('.cell-bar-call');
+            const fBar = cell.querySelector('.cell-bar-fold');
+            if (rBar) rBar.style.width = `${strat.raise}%`;
+            if (cBar) cBar.style.width = `${strat.call}%`;
+            if (fBar) fBar.style.width = `${strat.fold}%`;
             
             const pctSpan = cell.querySelector('.cell-pct');
             if (pctSpan) {
-                if (raisePct > 0) {
-                    pctSpan.textContent = this.calculateEv(hand, raisePct);
+                const activePct = strat.raise + strat.call;
+                if (activePct > 0 && activePct < 100) {
+                    pctSpan.textContent = `${activePct}%`;
+                    pctSpan.style.display = 'block';
+                } else if (strat.raise > 0 && strat.call > 0) {
+                    pctSpan.textContent = `${strat.raise}/${strat.call}`;
                     pctSpan.style.display = 'block';
                 } else {
                     pctSpan.style.display = 'none';
@@ -140,12 +149,16 @@ window.GTOViewer = {
             else if (hand.endsWith('s')) weight = 4;
 
             totalWeight += weight;
-            raiseWeight += weight * (raisePct / 100);
+            activeWeight += weight * ((strat.raise + strat.call) / 100);
         });
 
-        const overallFreq = totalWeight > 0 ? (raiseWeight / totalWeight) * 100 : 0;
+        const overallFreq = totalWeight > 0 ? (activeWeight / totalWeight) * 100 : 0;
         const freqEl = document.getElementById('raise-freq');
         if (freqEl) freqEl.textContent = `${overallFreq.toFixed(1)}%`;
+
+        if (window.GTO.pinnedHand) {
+            this.showDetails(window.GTO.pinnedHand);
+        }
     },
 
     showDetails: function(hand) {
@@ -156,48 +169,41 @@ window.GTOViewer = {
         const handTitle = document.querySelector('.hover-hand');
         if (handTitle) handTitle.textContent = hand;
 
-        const rangeData = window.GTO.getRangeData();
-        const raisePct = rangeData[hand] || 0;
-        const foldPct = 100 - raisePct;
-
-        let evStr = "0.00";
-        const ranks = window.GTO.ranks;
-        const r1 = ranks.indexOf(hand[0]);
-        const r2 = ranks.indexOf(hand[1]);
-        const rankSum = r1 + r2; // lower is better
-        
-        // Calculate Mock Raw Equity (Win Rate vs Random Hand)
-        let rawEq;
-        if (hand.length === 2) { // Pair
-            rawEq = 85 - (r1 * 2.5);
-        } else {
-            rawEq = 68 - (r1 * 1.2) - (r2 * 1.5);
-            if (hand.endsWith('s')) rawEq += 2.5;
-            else rawEq -= 2.5;
-        }
-        rawEq = Math.max(30, Math.min(85, rawEq)); // clamp 30-85%
-        
-        evStr = this.calculateEv(hand, raisePct);
-        
-        const equityEl = document.getElementById('hover-equity');
-        if (equityEl) {
-            equityEl.textContent = `Win Rate: ~${rawEq.toFixed(1)}%`;
-        }
-
+        const strat = window.GTO.getHandStrategy(hand);
         const evEl = document.getElementById('hover-ev');
         if (evEl) {
-            evEl.textContent = `EV: +${evStr}`;
-            evEl.style.color = evStr === "0.00" ? "var(--text-secondary)" : "#10B981";
+            evEl.textContent = strat.totalEvBB > 0
+                ? `EV: +${strat.totalEvBB.toFixed(2)} BB (+${strat.totalEvPts.toFixed(1)} 點)`
+                : `EV: 0.00 BB (0.0 點)`;
+            evEl.style.color = strat.totalEvBB === 0 ? "var(--text-secondary)" : "#10B981";
+        }
+
+        const noteEl = document.getElementById('hover-squid-note');
+        if (noteEl) {
+            const m = window.GTO.getSquidMetrics();
+            if (m.enabled && strat.squidDeltaBB > 0) {
+                const deltaPts = strat.squidDeltaBB * (window.GTO.bigBlind || 10);
+                noteEl.textContent = `🦑 含魷魚加成：+${strat.squidDeltaBB.toFixed(2)} BB (+${deltaPts.toFixed(1)} 點)｜基礎 EV: +${strat.baseEvBB.toFixed(2)} BB`;
+            } else if (m.enabled) {
+                noteEl.textContent = `🦑 魷魚模式啟用中 (${m.heroHasSquid ? '已上岸' : '未上岸'}，單條價值 ${m.swingPts.toFixed(0)} 點)`;
+            } else {
+                noteEl.textContent = '';
+            }
         }
 
         const rFill = document.getElementById('hover-raise-fill');
         const rPct = document.getElementById('hover-raise-pct');
-        if (rFill) rFill.style.width = `${raisePct}%`;
-        if (rPct) rPct.textContent = `${raisePct}%`;
+        if (rFill) rFill.style.width = `${strat.raise}%`;
+        if (rPct) rPct.textContent = `${strat.raise}%`;
+
+        const cFill = document.getElementById('hover-call-fill');
+        const cPct = document.getElementById('hover-call-pct');
+        if (cFill) cFill.style.width = `${strat.call}%`;
+        if (cPct) cPct.textContent = `${strat.call}%`;
         
         const fFill = document.getElementById('hover-fold-fill');
         const fPct = document.getElementById('hover-fold-pct');
-        if (fFill) fFill.style.width = `${foldPct}%`;
-        if (fPct) fPct.textContent = `${foldPct}%`;
+        if (fFill) fFill.style.width = `${strat.fold}%`;
+        if (fPct) fPct.textContent = `${strat.fold}%`;
     }
 };
