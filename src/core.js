@@ -247,7 +247,9 @@ window.GTO = {
 
     getHandStrategy: function(hand) {
         const rangeData = this.getRangeData();
-        const base = this.normalizeEntry(rangeData[hand]);
+        const rawEntry = rangeData[hand];
+        const isCustomObject = rawEntry && typeof rawEntry === 'object';
+        const base = this.normalizeEntry(rawEntry);
         let raise = base.raise;
         let call = base.call;
 
@@ -257,6 +259,22 @@ window.GTO = {
             'LJ': 0.95, 'HJ': 1.00, 'CO': 1.06, 'BTN': 1.15, 'SB': 0.96, 'BB': 0.92
         };
         const posMult = posMultMap[this.currentPosition] || 1.0;
+
+        // Add realistic Call (flat/defend) frequency in VS_OPEN spots when using default ranges
+        if (!isCustomObject && this.currentAction === 'VS_OPEN') {
+            if (raise === 50 && call === 0) {
+                // Default 50% hands vs Open are typically mixed 3-Bet / Call
+                raise = this.currentPosition === 'BB' ? 35 : 50;
+                call = this.currentPosition === 'BB' ? 65 : 50;
+            } else if (raise === 0 && call === 0) {
+                const defendThreshold = this.currentPosition === 'BB' ? 42 : (this.currentPosition === 'BTN' ? 56 : 64);
+                if (strength >= defendThreshold) {
+                    const callRaw = Math.min(100, Math.round(((strength - defendThreshold) * 3.2 + 25) / 5) * 5);
+                    call = callRaw;
+                }
+            }
+        }
+
         const effBB = this.getEffectiveBB();
         const stackFactor = Math.min(1.25, Math.max(0.65, 0.75 + (effBB / 100) * 0.25));
 
