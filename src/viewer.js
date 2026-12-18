@@ -1,7 +1,10 @@
 window.GTOViewer = {
     cellDisplayMode: 'ev_bb',
+    _initialized: false,
 
     init: function() {
+        if (this._initialized) return;
+        this._initialized = true;
         this.generateMatrix();
         document.getElementById('cell-display-mode')?.addEventListener('change', (e) => {
             this.cellDisplayMode = e.target.value;
@@ -102,16 +105,31 @@ window.GTOViewer = {
         const actionNames = { 'RFI': 'RFI', 'VS_OPEN': 'vs Open', 'VS_3BET': 'vs 3-Bet' };
         const titleEl = document.getElementById('current-range-title');
         const subTitleEl = document.getElementById('range-subtitle');
-        if (titleEl) titleEl.textContent = `${window.GTO.currentPosition} ${actionNames[window.GTO.currentAction]} Range`;
+        const posLabel = window.GTO.getPositionLabel ? window.GTO.getPositionLabel(window.GTO.currentPosition) : window.GTO.currentPosition;
+        const oppPos = window.GTO.openerPosition;
+        const oppLabel = oppPos && window.GTO.getPositionLabel ? window.GTO.getPositionLabel(oppPos) : oppPos;
+
+        if (titleEl) {
+            if (window.GTO.currentAction === 'VS_OPEN' && oppLabel) {
+                titleEl.textContent = `${posLabel} vs ${oppLabel} Open Range`;
+            } else if (window.GTO.currentAction === 'VS_3BET' && oppLabel) {
+                titleEl.textContent = `${posLabel} vs ${oppLabel} 3-Bet Range`;
+            } else {
+                titleEl.textContent = `${posLabel} ${actionNames[window.GTO.currentAction]} Range`;
+            }
+        }
         
         if (subTitleEl) {
             const stack = window.GTO.startingStack || 800;
-            const bb = window.GTO.bigBlind || 10;
             const effBB = window.GTO.getEffectiveBB ? window.GTO.getEffectiveBB() : 80;
             const m = window.GTO.getSquidMetrics ? window.GTO.getSquidMetrics() : null;
-            const squidTag = (m && m.enabled)
-                ? ` | 🦑 ${m.heroHasSquid ? '已上岸' : '未上岸'} (剩 ${m.remaining}/${m.totalSquids} 條，價值 ${m.swingPts.toFixed(0)} 點)`
-                : '';
+            let squidTag = '';
+            if (m && m.enabled) {
+                const oppSquidTag = ((window.GTO.currentAction === 'VS_OPEN' || window.GTO.currentAction === 'VS_3BET') && oppLabel)
+                    ? ` · 對手${oppLabel}${m.openerHasSquid ? '已上岸' : '未上岸'}`
+                    : '';
+                squidTag = ` | 🦑 Hero${m.heroHasSquid ? '已上岸' : '未上岸'}${oppSquidTag} (剩 ${m.remaining}/${m.totalSquids} 條 · ${m.swingPts.toFixed(0)}點)`;
+            }
 
             if (window.GTO.currentGameType === 'MTT_20BB') {
                 subTitleEl.textContent = `20BB Effective (MTT Short Stack) | 買入 ${stack} 點${squidTag}`;
@@ -208,13 +226,14 @@ window.GTOViewer = {
         const noteEl = document.getElementById('hover-squid-note');
         if (noteEl) {
             const m = window.GTO.getSquidMetrics();
+            const hintPart = strat.tacticalHint ? ` ｜ ${strat.tacticalHint}` : '';
             if (m.enabled && strat.squidDeltaBB > 0) {
                 const deltaPts = strat.squidDeltaBB * (window.GTO.bigBlind || 10);
-                noteEl.textContent = `🦑 含魷魚加成：+${strat.squidDeltaBB.toFixed(2)} BB (+${deltaPts.toFixed(1)} 點)｜基礎 EV: +${strat.baseEvBB.toFixed(2)} BB`;
+                noteEl.textContent = `🦑 魷魚加成 +${strat.squidDeltaBB.toFixed(2)} BB (+${deltaPts.toFixed(1)} 點)｜基礎 EV +${strat.baseEvBB.toFixed(2)} BB${hintPart}`;
             } else if (m.enabled) {
-                noteEl.textContent = `🦑 魷魚模式啟用中 (${m.heroHasSquid ? '已上岸' : '未上岸'}，單條價值 ${m.swingPts.toFixed(0)} 點)`;
+                noteEl.textContent = `🦑 魷魚模式 (${m.heroHasSquid ? '已上岸' : '未上岸'}，單條 ${m.swingPts.toFixed(0)} 點)${hintPart}`;
             } else {
-                noteEl.textContent = '';
+                noteEl.textContent = strat.tacticalHint || '';
             }
         }
 

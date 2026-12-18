@@ -13,6 +13,8 @@ window.GTO = {
     squidPenalty: 160,
     heroHasSquid: false,
     squidRemaining: 4,
+    openerPosition: 'CO',
+    openerHasSquid: false,
     customRanges: {},
     mistakes: {},
 
@@ -25,12 +27,15 @@ window.GTO = {
         
         if (window.GTOViewer) window.GTOViewer.init();
         if (window.GTOEditor) window.GTOEditor.init();
+        if (window.GTOStorage) window.GTOStorage.init();
         
         this.setupNavigation();
         this.setupEventListeners();
         
         this.updateStackUI();
         this.updateGameTypeUI();
+        this.ensureValidOpponentPosition();
+        this.updateOpenerUI();
         this.updateSquidUI();
         if (window.GTOViewer) window.GTOViewer.updateUI();
     },
@@ -122,10 +127,126 @@ window.GTO = {
         if (badge) badge.textContent = `${this.getEffectiveBB().toFixed(1)} BB`;
     },
 
-    getTableSize: function() {
-        if (this.currentGameType === '10MAX') return 10;
-        if (this.currentGameType === '6MAX') return 6;
+    getTableSize: function(gameType) {
+        const gt = gameType || this.currentGameType;
+        if (gt === '10MAX') return 10;
+        if (gt === '6MAX') return 6;
         return 9;
+    },
+
+    getPositionsForGameType: function(gameType) {
+        const gt = gameType || this.currentGameType;
+        if (gt === '10MAX') return ['UTG', 'UTG1', 'UTG2', 'MP', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'];
+        if (gt === '6MAX') return ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'];
+        return ['UTG', 'UTG1', 'UTG2', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'];
+    },
+
+    getPositionLabel: function(pos) {
+        const map = { 'UTG1': 'UTG+1', 'UTG2': 'UTG+2' };
+        return map[pos] || pos;
+    },
+
+    getValidOpponentPositions: function(gameType, heroPos, action) {
+        const positions = this.getPositionsForGameType(gameType);
+        const idx = positions.indexOf(heroPos);
+        if (idx === -1) return [];
+        if (action === 'VS_OPEN') {
+            return positions.slice(0, idx);
+        }
+        if (action === 'VS_3BET') {
+            const after = positions.slice(idx + 1);
+            return after.length > 0 ? after : positions.slice(0, idx);
+        }
+        return [];
+    },
+
+    ensureValidOpponentPosition: function() {
+        const valid = this.getValidOpponentPositions(this.currentGameType, this.currentPosition, this.currentAction);
+        if (valid.length === 0) {
+            this.openerPosition = null;
+            return;
+        }
+        if (!valid.includes(this.openerPosition)) {
+            if (this.currentAction === 'VS_OPEN') {
+                if (valid.includes('CO')) this.openerPosition = 'CO';
+                else if (valid.includes('HJ')) this.openerPosition = 'HJ';
+                else this.openerPosition = valid[valid.length - 1];
+            } else {
+                if (valid.includes('BTN')) this.openerPosition = 'BTN';
+                else if (valid.includes('BB')) this.openerPosition = 'BB';
+                else this.openerPosition = valid[0];
+            }
+        }
+    },
+
+    updateOpenerUI: function() {
+        const group = document.getElementById('opener-context-group');
+        const select = document.getElementById('opener-position');
+        const labelEl = document.getElementById('opener-pos-label');
+        const noteEl = document.getElementById('opener-note');
+        const squidRow = document.getElementById('opener-squid-group');
+
+        const isVsSpot = this.currentAction === 'VS_OPEN' || this.currentAction === 'VS_3BET';
+        if (group) group.style.display = isVsSpot ? 'flex' : 'none';
+
+        // Update mini table opener seat highlight
+        document.querySelectorAll('.seat').forEach(s => {
+            const isOpener = isVsSpot && this.openerPosition && s.dataset.pos === this.openerPosition;
+            s.classList.toggle('opener', Boolean(isOpener));
+        });
+
+        if (!isVsSpot) return;
+
+        if (labelEl) {
+            labelEl.textContent = this.currentAction === 'VS_OPEN' ? '對手開池位置 (Opener)' : '對手 3-Bet 位置 (Villain)';
+        }
+
+        const valid = this.getValidOpponentPositions(this.currentGameType, this.currentPosition, this.currentAction);
+        if (select) {
+            select.innerHTML = '';
+            if (valid.length === 0) {
+                const opt = document.createElement('option');
+                opt.value = '';
+                opt.textContent = '無前置開池位置 (UTG 先手)';
+                select.appendChild(opt);
+                select.disabled = true;
+            } else {
+                select.disabled = false;
+                valid.forEach(pos => {
+                    const opt = document.createElement('option');
+                    opt.value = pos;
+                    opt.textContent = this.getPositionLabel(pos);
+                    if (pos === this.openerPosition) opt.selected = true;
+                    select.appendChild(opt);
+                });
+            }
+        }
+
+        if (squidRow) {
+            squidRow.style.display = (this.squidEnabled && valid.length > 0) ? 'block' : 'none';
+            squidRow.querySelectorAll('.opener-squid-btn').forEach(btn => {
+                const isSafe = btn.dataset.openerSquid === 'safe';
+                btn.classList.toggle('active', isSafe === this.openerHasSquid);
+            });
+        }
+
+        if (noteEl) {
+            if (valid.length === 0) {
+                noteEl.textContent = 'UTG 為最先行動位；請切換 Hero 位置 (如 BTN / BB) 來檢視針對特定開池位的策略。';
+            } else if (this.currentAction === 'VS_OPEN') {
+                const tightMap = { UTG: '極緊', UTG1: '很緊', UTG2: '偏緊', MP: '中緊', LJ: '中等', HJ: '略寬', CO: '偏寬偷盲', BTN: '極寬偷盲', SB: '最寬盲戰' };
+                const baseDesc = tightMap[this.openerPosition] || '中等';
+                const squidDesc = this.squidEnabled
+                    ? (this.openerHasSquid ? ' · 對手已上岸 (更保守/重價值)' : ' · 對手未上岸 (更寬/急搶魷魚)')
+                    : '';
+                noteEl.textContent = `${this.getPositionLabel(this.openerPosition)} 開池範圍：${baseDesc}${squidDesc}`;
+            } else {
+                const squidDesc = this.squidEnabled
+                    ? (this.openerHasSquid ? '對手已上岸：3-Bet 偏重價值' : '對手未上岸：3-Bet 詐唬與搶池頻率高')
+                    : '標準 3-Bet 對抗範圍';
+                noteEl.textContent = `${this.getPositionLabel(this.openerPosition)} 3-Bet｜${squidDesc}`;
+            }
+        }
     },
 
     loadSquidSettings: function() {
@@ -138,6 +259,8 @@ window.GTO = {
                 if (p.squidPenalty >= 0) this.squidPenalty = p.squidPenalty;
                 if (typeof p.heroHasSquid === 'boolean') this.heroHasSquid = p.heroHasSquid;
                 if (p.squidRemaining > 0) this.squidRemaining = p.squidRemaining;
+                if (typeof p.openerPosition === 'string') this.openerPosition = p.openerPosition;
+                if (typeof p.openerHasSquid === 'boolean') this.openerHasSquid = p.openerHasSquid;
             } catch (e) {}
         }
     },
@@ -148,26 +271,38 @@ window.GTO = {
             squidCount: this.squidCount,
             squidPenalty: this.squidPenalty,
             heroHasSquid: this.heroHasSquid,
-            squidRemaining: this.squidRemaining
+            squidRemaining: this.squidRemaining,
+            openerPosition: this.openerPosition,
+            openerHasSquid: this.openerHasSquid
         }));
     },
 
-    getSquidMetrics: function() {
-        const tableSize = this.getTableSize();
-        const totalSquids = Math.min(Math.max(1, this.squidCount), tableSize - 1);
+    getSquidMetrics: function(overrides) {
+        const o = overrides || {};
+        const gameType = o.gameType || this.currentGameType;
+        const enabled = o.squidEnabled !== undefined ? o.squidEnabled : this.squidEnabled;
+        const rawCount = o.squidCount !== undefined ? o.squidCount : this.squidCount;
+        const rawPenalty = o.squidPenalty !== undefined ? o.squidPenalty : this.squidPenalty;
+        const rawRemaining = o.squidRemaining !== undefined ? o.squidRemaining : this.squidRemaining;
+        const heroHasSquid = o.heroHasSquid !== undefined ? o.heroHasSquid : this.heroHasSquid;
+        const openerHasSquid = o.openerHasSquid !== undefined ? o.openerHasSquid : this.openerHasSquid;
+        const bbVal = o.bigBlind !== undefined ? o.bigBlind : this.bigBlind;
+
+        const tableSize = this.getTableSize(gameType);
+        const totalSquids = Math.min(Math.max(1, rawCount), tableSize - 1);
         const losers = Math.max(1, tableSize - totalSquids);
-        const penalty = Math.max(0, this.squidPenalty);
+        const penalty = Math.max(0, rawPenalty);
         const totalPool = losers * penalty;
         const rewardPts = totalPool / totalSquids;
         const swingPts = penalty + rewardPts;
-        const bb = this.bigBlind > 0 ? this.bigBlind : 10;
+        const bb = bbVal > 0 ? bbVal : 10;
         const swingBB = swingPts / bb;
-        const remaining = Math.min(Math.max(1, this.squidRemaining), totalSquids);
+        const remaining = Math.min(Math.max(1, rawRemaining), totalSquids);
         const unSquiddedPlayers = remaining + losers;
         const loseProb = losers / unSquiddedPlayers;
 
         return {
-            enabled: this.squidEnabled,
+            enabled,
             tableSize,
             totalSquids,
             losers,
@@ -179,7 +314,8 @@ window.GTO = {
             remaining,
             unSquiddedPlayers,
             loseProb,
-            heroHasSquid: this.heroHasSquid
+            heroHasSquid,
+            openerHasSquid
         };
     },
 
@@ -284,8 +420,16 @@ window.GTO = {
         return { raise, call: 0, fold: 100 - raise };
     },
 
-    getHandStrategy: function(hand) {
-        const rangeData = this.getRangeData();
+    getHandStrategy: function(hand, overrides) {
+        const o = overrides || {};
+        const gameType = o.gameType || this.currentGameType;
+        const action = o.action || this.currentAction;
+        const pos = o.position || this.currentPosition;
+        const openerPos = o.openerPosition !== undefined ? o.openerPosition : this.openerPosition;
+        const startingStack = o.startingStack !== undefined ? o.startingStack : this.startingStack;
+        const bigBlind = o.bigBlind !== undefined ? o.bigBlind : this.bigBlind;
+
+        const rangeData = this.getRangeData({ gameType, action, position: pos, openerPosition: openerPos });
         const rawEntry = rangeData[hand];
         const isCustomObject = rawEntry && typeof rawEntry === 'object';
         const base = this.normalizeEntry(rawEntry);
@@ -297,22 +441,39 @@ window.GTO = {
             'UTG': 0.82, 'UTG1': 0.85, 'UTG2': 0.88, 'MP': 0.91,
             'LJ': 0.95, 'HJ': 1.00, 'CO': 1.06, 'BTN': 1.15, 'SB': 0.96, 'BB': 0.92
         };
-        const posMult = posMultMap[this.currentPosition] || 1.0;
+        const posMult = posMultMap[pos] || 1.0;
+
+        const r1 = this.ranks.indexOf(hand[0]);
+        const r2 = this.ranks.indexOf(hand[1]);
+        const isPair = hand.length === 2;
+        const isSuited = hand.endsWith('s');
+        const gap = Math.abs(r1 - r2);
+        const isPurePremium = (isPair && r1 <= 2) || (r1 === 0 && r2 === 1); // AA, KK, QQ, AKs, AKo
+
+        const m = this.getSquidMetrics({
+            gameType,
+            squidEnabled: o.squidEnabled,
+            squidCount: o.squidCount,
+            squidPenalty: o.squidPenalty,
+            heroHasSquid: o.heroHasSquid,
+            openerHasSquid: o.openerHasSquid,
+            squidRemaining: o.squidRemaining,
+            bigBlind
+        });
+
+        const openerTightnessMap = {
+            'UTG': 1.00, 'UTG1': 0.90, 'UTG2': 0.82, 'MP': 0.72,
+            'LJ': 0.60, 'HJ': 0.48, 'CO': 0.30, 'BTN': 0.14, 'SB': 0.08, 'BB': 0.50
+        };
+        const openerTightness = openerPos ? (openerTightnessMap[openerPos] ?? 0.48) : 0.48;
+        let totalOppShift = 0;
 
         // Realistic poker GTO approximation for VS_OPEN spots (3-Bet vs Call vs Fold)
-        if (!isCustomObject && this.currentAction === 'VS_OPEN') {
-            const r1 = this.ranks.indexOf(hand[0]);
-            const r2 = this.ranks.indexOf(hand[1]);
-            const isPair = hand.length === 2;
-            const isSuited = hand.endsWith('s');
-            const gap = Math.abs(r1 - r2);
-            const pos = this.currentPosition;
+        if (!isCustomObject && action === 'VS_OPEN') {
             const isBB = pos === 'BB';
             const isBTN = pos === 'BTN';
 
             if (raise === 100 && call === 0) {
-                // Separate pure 3-Bet value (AA-QQ, AKs, AKo) from strong hands that mix Call on BTN/BB
-                const isPurePremium = (isPair && r1 <= 2) || (r1 === 0 && r2 === 1); // AA, KK, QQ, AKs, AKo
                 if (!isPurePremium && (isBTN || isBB)) {
                     if (isPair && r1 <= 4) { // JJ, TT
                         raise = isBB ? 60 : 75;
@@ -326,8 +487,6 @@ window.GTO = {
                     }
                 }
             } else if (raise === 50 && call === 0) {
-                // Medium pairs (99-55), suited connectors (JTs-76s), AJs/ATs:
-                // Deep-stacked BTN/BB mostly Calls with a balanced 3-Bet frequency!
                 if (isPair && r1 >= 5) { // 99..22
                     raise = isBB ? 15 : (isBTN ? 20 : 25);
                     call = isBB ? 85 : (isBTN ? 75 : 50);
@@ -342,7 +501,6 @@ window.GTO = {
                     call = isBB ? 70 : 60;
                 }
             } else if (raise === 0 && call === 0) {
-                // Hands not in the tiny legacy 3-bet table that SHOULD defend vs Open!
                 if (hand === 'AQo' || hand === 'AJo') {
                     raise = isBB ? 30 : (isBTN ? 45 : 35);
                     call = isBB ? 70 : (isBTN ? 55 : 40);
@@ -353,7 +511,6 @@ window.GTO = {
                     raise = 0;
                     call = isBB ? 90 : (isBTN ? 75 : 25);
                 } else if (isSuited && ((r1 <= 2 && r2 <= 5) || (gap === 1 && r1 <= 8))) {
-                    // KTs, Q9s, J9s, 65s, 54s
                     raise = isBTN ? 20 : (isBB ? 15 : 10);
                     call = isBB ? 85 : (isBTN ? 65 : 20);
                 } else {
@@ -363,66 +520,180 @@ window.GTO = {
                     }
                 }
             }
+
+            // Apply Opener Position + Opener Squid Status adjustments!
+            if (openerPos) {
+                const posShift = (0.48 - openerTightness) * 1.05; // UTG: -0.55, HJ: 0, CO: +0.19, BTN: +0.36, SB: +0.42
+                let oppSquidShift = 0;
+                if (m.enabled && m.swingPts > 0) {
+                    const oppIntensity = 0.35 + m.loseProb * 0.85;
+                    if (!m.openerHasSquid) {
+                        // Opener is hunting a squid -> steals MUCH wider, especially CO/BTN/SB
+                        oppSquidShift = 0.24 * oppIntensity * (1.25 - openerTightness * 0.45);
+                    } else {
+                        // Opener is already safe -> opens tight & value-heavy, especially EP
+                        oppSquidShift = -0.28 * oppIntensity * (0.75 + openerTightness * 0.55);
+                    }
+                }
+                totalOppShift = Math.max(-0.85, Math.min(0.85, posShift + oppSquidShift));
+
+                if (!isPurePremium) {
+                    if (totalOppShift < -0.05) {
+                        // Facing a TIGHTER opener (e.g. UTG or already-safe opener): tighten defense & shift light 3-bets to calls/folds
+                        const tightAmt = Math.abs(totalOppShift);
+                        const foldFloor = 55 + tightAmt * 26;
+                        if (strength < foldFloor) {
+                            const cutRatio = Math.min(0.92, ((foldFloor - strength) / 28) * (0.55 + tightAmt * 0.65));
+                            raise = Math.max(0, Math.round((raise * (1 - cutRatio * 1.15)) / 5) * 5);
+                            call = Math.max(0, Math.round((call * (1 - cutRatio * 0.95)) / 5) * 5);
+                        } else if (raise > 0 && strength < 84) {
+                            // Medium-strong hands (JJ, TT, AQs, KQs) 3-bet less and call more vs tight UTG/safe open
+                            const shift = Math.min(raise, Math.round((raise * tightAmt * 0.45) / 5) * 5);
+                            raise -= shift;
+                            call = Math.min(100 - raise, call + shift);
+                        }
+                    } else if (totalOppShift > 0.05) {
+                        // Facing a LOOSER opener (e.g. CO/BTN steal, especially un-safe opener): widen 3-bet re-steals & calls!
+                        const looseAmt = totalOppShift;
+                        if (raise + call > 0) {
+                            const extra3Bet = Math.round((18 * looseAmt) / 5) * 5;
+                            const totalActive = Math.min(100, Math.round(((raise + call) + 25 * looseAmt) / 5) * 5);
+                            // Convert some calls & folds into 3-bets to punish wide stealers
+                            const newRaise = Math.min(totalActive, raise + extra3Bet);
+                            const newCall = Math.max(0, totalActive - newRaise);
+                            raise = newRaise;
+                            call = newCall;
+                        } else {
+                            const wideThreshold = (isBB ? 44 : (isBTN ? 54 : 60)) - looseAmt * 16;
+                            if (strength >= wideThreshold) {
+                                const vpip = Math.min(85, Math.round(((strength - wideThreshold) * 2.8 + 15) / 5) * 5);
+                                const isBluffCandidate = (isSuited && (r1 === 0 || gap <= 2)) || (isPair);
+                                const rShare = isBluffCandidate ? 0.35 : 0.2;
+                                raise = Math.round((vpip * rShare) / 5) * 5;
+                                call = Math.min(100 - raise, vpip - raise);
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (!isCustomObject && action === 'VS_3BET' && openerPos && m.enabled && m.swingPts > 0) {
+            const oppIntensity = 0.35 + m.loseProb * 0.85;
+            if (!m.openerHasSquid) {
+                // Villain hasn't got a squid -> 3-bets lighter to grab pot -> defend slightly wider
+                totalOppShift = 0.20 * oppIntensity;
+                if (!isPurePremium && raise + call > 0 && raise + call < 100) {
+                    call = Math.min(100 - raise, call + Math.round((15 * oppIntensity) / 5) * 5);
+                } else if (raise + call === 0 && strength >= 66 - oppIntensity * 8) {
+                    call = Math.min(60, Math.round(((strength - (64 - oppIntensity * 8)) * 2.5) / 5) * 5);
+                }
+            } else {
+                // Villain is safe -> 3-bet is super nutted -> fold marginal hands
+                totalOppShift = -0.25 * oppIntensity;
+                if (!isPurePremium && strength < 72) {
+                    raise = Math.max(0, Math.round((raise * (1 - 0.35 * oppIntensity)) / 5) * 5);
+                    call = Math.max(0, Math.round((call * (1 - 0.30 * oppIntensity)) / 5) * 5);
+                }
+            }
         }
 
-        const effBB = this.getEffectiveBB();
+        const effBB = startingStack / (bigBlind > 0 ? bigBlind : 10);
         const stackFactor = Math.min(1.25, Math.max(0.65, 0.75 + (effBB / 100) * 0.25));
 
         const activePct = (raise + call) / 100;
+        const oppEvMult = 1 + totalOppShift * 0.16;
         const baseEvBB = activePct > 0
-            ? Math.max(0.05, ((strength / 100) * 2.6 + activePct * 0.45) * posMult * stackFactor)
+            ? Math.max(0.05, ((strength / 100) * 2.6 + activePct * 0.45) * posMult * stackFactor * oppEvMult)
             : 0;
 
         let squidDeltaBB = 0;
-        const m = this.getSquidMetrics();
 
-        if (m.enabled && m.swingPts > 0) {
-            // Pressure scales with swing value relative to buy-in and probability of losing squid
-            const stackRatio = m.swingPts / Math.max(100, this.startingStack);
+        if (m.enabled && m.swingPts > 0 && !isCustomObject) {
+            const stackRatio = m.swingPts / Math.max(100, startingStack);
             const pressure = Math.min(1.6, (0.35 + m.loseProb * 1.15) * (stackRatio / 0.25));
 
             if (!m.heroHasSquid) {
-                // Hunting for squid: winning a pot secures +swingBB! Widen range & raise/call more.
-                const winPotChance = Math.min(0.65, (strength / 100) * 0.42 * posMult);
+                const winPotChance = Math.min(0.65, (strength / 100) * 0.42 * posMult * (1 + totalOppShift * 0.12));
                 squidDeltaBB = m.swingBB * winPotChance * (0.12 + 0.35 * m.loseProb);
 
-                if (raise + call === 0 && strength >= 58 - pressure * 12) {
-                    const boost = Math.min(85, Math.round((strength - (56 - pressure * 12)) * 2.4));
-                    if (this.currentAction === 'RFI') {
+                // Don't recklessly widen trash against an already-safe EP opener!
+                const tightGuard = totalOppShift < -0.35 ? Math.abs(totalOppShift) * 14 : 0;
+
+                if (raise + call === 0 && strength >= 58 - pressure * 12 + tightGuard) {
+                    const boost = Math.min(85, Math.round((strength - (56 - pressure * 12 + tightGuard)) * 2.4));
+                    if (action === 'RFI') {
                         raise = Math.min(100, Math.round(boost / 5) * 5);
                     } else {
                         call = Math.min(75, Math.round(boost * 0.75 / 5) * 5);
                         raise = Math.min(100 - call, Math.round(boost * 0.25 / 5) * 5);
                     }
                 } else if (raise > 0 && raise + call < 100) {
-                    const add = Math.round(20 * pressure / 5) * 5;
+                    const add = Math.round(20 * pressure * (totalOppShift < -0.3 ? 0.5 : 1) / 5) * 5;
                     raise = Math.min(100 - call, raise + add);
                 } else if (call > 0 && raise + call < 100) {
-                    const add = Math.round(20 * pressure / 5) * 5;
+                    const add = Math.round(20 * pressure * (totalOppShift < -0.3 ? 0.5 : 1) / 5) * 5;
                     call = Math.min(100 - raise, call + add);
                 }
             } else {
-                // Already safe (has squid): opponents over-bluff; tighten marginal RFI bluffs, trap/call more vs opens
                 squidDeltaBB = (raise + call > 0)
                     ? m.swingBB * 0.04 * (strength / 100) * m.loseProb
                     : 0;
 
-                if (this.currentAction === 'RFI' && raise > 0 && raise < 100 && strength < 68) {
+                if (action === 'RFI' && raise > 0 && raise < 100 && strength < 68) {
                     raise = Math.max(0, raise - Math.round(15 * pressure / 5) * 5);
-                } else if (this.currentAction !== 'RFI' && raise > 0 && raise < 100 && strength >= 60) {
+                } else if (action !== 'RFI' && raise > 0 && raise < 100 && strength >= 60) {
                     const shiftToCall = Math.min(raise, Math.round(20 * pressure / 5) * 5);
                     raise -= shiftToCall;
                     call = Math.min(100 - raise, call + shiftToCall);
                 }
             }
+        } else if (m.enabled && m.swingPts > 0 && isCustomObject) {
+            // Preserve custom frequencies verbatim, still estimate Squid EV bonus
+            if (!m.heroHasSquid && (raise + call > 0)) {
+                const winPotChance = Math.min(0.65, (strength / 100) * 0.42 * posMult);
+                squidDeltaBB = m.swingBB * winPotChance * (0.12 + 0.35 * m.loseProb);
+            } else if (m.heroHasSquid && (raise + call > 0)) {
+                squidDeltaBB = m.swingBB * 0.04 * (strength / 100) * m.loseProb;
+            }
         }
 
         const fold = Math.max(0, 100 - raise - call);
         const totalEvBB = (raise + call > 0) ? Math.max(0, baseEvBB + squidDeltaBB) : 0;
-        const totalEvPts = totalEvBB * (this.bigBlind > 0 ? this.bigBlind : 10);
+        const totalEvPts = totalEvBB * (bigBlind > 0 ? bigBlind : 10);
         const equity = this.getRawEquity(hand);
 
-        return { raise, call, fold, baseEvBB, squidDeltaBB, totalEvBB, totalEvPts, equity };
+        // Concise tactical explanation for Viewer & Trainer feedback
+        let tacticalHint = '';
+        if (action === 'VS_OPEN' && openerPos) {
+            const oppLbl = this.getPositionLabel(openerPos);
+            if (m.enabled) {
+                if (!m.openerHasSquid && openerTightness <= 0.40) {
+                    tacticalHint = `對手 ${oppLbl} 未上岸偷盲範圍極寬，建議積極 3-Bet 反偷或寬防守。`;
+                } else if (m.openerHasSquid && openerTightness >= 0.70) {
+                    tacticalHint = `對手 ${oppLbl} 已上岸仍從前位開池，範圍極緊重價值，邊緣牌須紀律棄牌。`;
+                } else if (m.openerHasSquid) {
+                    tacticalHint = `對手 ${oppLbl} 已上岸開池偏保守，減少輕率 3-Bet 詐唬。`;
+                } else if (!m.heroHasSquid) {
+                    tacticalHint = `你與 ${oppLbl} 皆未上岸（剩 ${m.remaining}/${m.totalSquids} 條），搶池獎勵高，可適度放寬進池與 3-Bet。`;
+                } else {
+                    tacticalHint = `你已上岸面對未上岸 ${oppLbl}，可多用中強牌 Call 抓對手過度激進。`;
+                }
+            } else {
+                tacticalHint = openerTightness >= 0.70
+                    ? `面對前位 ${oppLbl} 緊開池，縮緊跟注與 3-Bet 範圍。`
+                    : (openerTightness <= 0.35 ? `面對後位 ${oppLbl} 寬偷盲，放大 3-Bet 與防守頻率。` : `面對中位 ${oppLbl} 標準開池範圍。`);
+            }
+        } else if (action === 'VS_3BET' && openerPos && m.enabled) {
+            const oppLbl = this.getPositionLabel(openerPos);
+            tacticalHint = m.openerHasSquid
+                ? `已上岸的 ${oppLbl} 進行 3-Bet 通常極強，邊緣牌建議棄牌。`
+                : `未上岸的 ${oppLbl} 3-Bet 頻率偏高（搶魷魚），可適度放寬防守。`;
+        } else if (m.enabled) {
+            tacticalHint = !m.heroHasSquid
+                ? `未上岸（剩 ${m.remaining}/${m.totalSquids} 條，單條 ${m.swingPts.toFixed(0)} 點）：進池搶鍋 EV 明顯提升。`
+                : `已上岸：避開高波動邊緣開池，專注抓未上岸對手的過度詐唬。`;
+        }
+
+        return { raise, call, fold, baseEvBB, squidDeltaBB, totalEvBB, totalEvPts, equity, isCustom: isCustomObject, tacticalHint };
     },
 
     loadCustomRanges: function() {
@@ -455,9 +726,29 @@ window.GTO = {
         this.saveMistakes();
     },
 
-    getRangeData: function() {
-        let r = this.customRanges[this.currentGameType]?.[this.currentAction]?.[this.currentPosition];
-        if (!r) r = this.currentRanges[this.currentGameType]?.[this.currentAction]?.[this.currentPosition] || {};
+    getCustomRangeKey: function(position, action, openerPosition) {
+        const pos = position || this.currentPosition;
+        const act = action || this.currentAction;
+        const opp = openerPosition !== undefined ? openerPosition : this.openerPosition;
+        if ((act === 'VS_OPEN' || act === 'VS_3BET') && opp) {
+            return `${pos}_vs_${opp}`;
+        }
+        return pos;
+    },
+
+    getRangeData: function(overrides) {
+        const o = overrides || {};
+        const gt = o.gameType || this.currentGameType;
+        const act = o.action || this.currentAction;
+        const pos = o.position || this.currentPosition;
+        const opp = o.openerPosition !== undefined ? o.openerPosition : this.openerPosition;
+
+        const specificKey = this.getCustomRangeKey(pos, act, opp);
+        let r = this.customRanges[gt]?.[act]?.[specificKey];
+        if (!r && specificKey !== pos) {
+            r = this.customRanges[gt]?.[act]?.[pos];
+        }
+        if (!r) r = this.currentRanges?.[gt]?.[act]?.[pos] || {};
         return r;
     },
 
@@ -504,6 +795,8 @@ window.GTO = {
         gameTypeSelect?.addEventListener('change', (e) => {
             this.currentGameType = e.target.value;
             this.updateGameTypeUI();
+            this.ensureValidOpponentPosition();
+            this.updateOpenerUI();
             this.updateSquidUI();
             this.triggerUpdate();
         });
@@ -535,6 +828,7 @@ window.GTO = {
             this.squidEnabled = e.target.checked;
             this.saveSquidSettings();
             this.updateSquidUI();
+            this.updateOpenerUI();
             this.triggerUpdate();
         });
 
@@ -581,7 +875,26 @@ window.GTO = {
         const actionSelect = document.getElementById('action-before');
         actionSelect?.addEventListener('change', (e) => {
             this.currentAction = e.target.value;
+            this.ensureValidOpponentPosition();
+            this.updateOpenerUI();
             this.triggerUpdate();
+        });
+
+        const openerSelect = document.getElementById('opener-position');
+        openerSelect?.addEventListener('change', (e) => {
+            this.openerPosition = e.target.value || null;
+            this.saveSquidSettings();
+            this.updateOpenerUI();
+            this.triggerUpdate();
+        });
+
+        document.querySelectorAll('.opener-squid-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                this.openerHasSquid = btn.dataset.openerSquid === 'safe';
+                this.saveSquidSettings();
+                this.updateOpenerUI();
+                this.triggerUpdate();
+            });
         });
 
         const selectPosition = (pos) => {
@@ -592,6 +905,8 @@ window.GTO = {
             document.querySelectorAll('.seat').forEach(s => {
                 s.classList.toggle('active', s.dataset.pos === pos);
             });
+            this.ensureValidOpponentPosition();
+            this.updateOpenerUI();
             this.triggerUpdate();
         };
 

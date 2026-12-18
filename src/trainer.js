@@ -5,8 +5,12 @@ window.GTOTrainer = {
     score: 0,
     total: 0,
     streak: 0,
+    _initialized: false,
 
     init: function() {
+        if (this._initialized) return;
+        this._initialized = true;
+
         document.getElementById('btn-next')?.addEventListener('click', () => this.generateQuestion());
         document.getElementById('btn-bet')?.addEventListener('click', () => this.submitAnswer('bet'));
         document.getElementById('btn-check')?.addEventListener('click', () => this.submitAnswer('check'));
@@ -19,6 +23,10 @@ window.GTOTrainer = {
             if (controls && !controls.classList.contains('hidden')) {
                 this.startTimer();
             }
+        });
+
+        document.getElementById('trainer-mode-select')?.addEventListener('change', () => {
+            this.generateQuestion();
         });
 
         // Add Keyboard Shortcuts
@@ -69,8 +77,10 @@ window.GTOTrainer = {
             if (!this.currentQuestion) durationTicks = 100;
             else if (this.currentQuestion.type === 'postflop') durationTicks = 150;
             else {
-                const pct = this.currentQuestion.raisePct;
-                if (pct === 100 || pct === 0) durationTicks = 40; // 4 seconds for trivial
+                const r = this.currentQuestion.raisePct || 0;
+                const c = this.currentQuestion.callPct || 0;
+                const f = this.currentQuestion.foldPct !== undefined ? this.currentQuestion.foldPct : (100 - r - c);
+                if (r === 100 || c === 100 || f === 100) durationTicks = 40; // 4 seconds for pure decision
                 else durationTicks = 150; // 15 seconds for mixed/hard
             }
         } else {
@@ -123,7 +133,16 @@ window.GTOTrainer = {
         document.getElementById('btn-fold').classList.remove('hidden');
         document.getElementById('trainer-board').classList.add('hidden');
 
-        if (window.POSTFLOP_SCENARIOS && Math.random() < 0.2) {
+        const squidContextEl = document.getElementById('trainer-squid-context');
+        if (squidContextEl) {
+            squidContextEl.innerHTML = '';
+            squidContextEl.classList.add('hidden');
+        }
+
+        const modeSelect = document.getElementById('trainer-mode-select');
+        const trainerMode = modeSelect ? modeSelect.value : 'squid_dynamic';
+
+        if (trainerMode === 'all_random' && window.POSTFLOP_SCENARIOS && Math.random() < 0.2) {
             const pf = window.POSTFLOP_SCENARIOS[Math.floor(Math.random() * window.POSTFLOP_SCENARIOS.length)];
             this.currentQuestion = pf;
             
@@ -145,27 +164,70 @@ window.GTOTrainer = {
             return;
         }
 
-        const currentRanges = window.GTO.currentRanges;
-        const customRanges = window.GTO.customRanges;
-        const ranks = window.GTO.ranks;
+        const g = window.GTO;
+        const currentRanges = g.currentRanges;
+        const ranks = g.ranks;
 
         const gameTypes = Object.keys(currentRanges);
-        const gType = gameTypes[Math.floor(Math.random() * gameTypes.length)];
-        
-        const actions = Object.keys(currentRanges[gType]);
-        const act = actions[Math.floor(Math.random() * actions.length)];
-        
-        const positions = Object.keys(currentRanges[gType][act]);
-        const pos = positions[Math.floor(Math.random() * positions.length)];
+        const gType = (trainerMode === 'all_random')
+            ? gameTypes[Math.floor(Math.random() * gameTypes.length)]
+            : g.currentGameType;
 
-        let rangeData = customRanges[gType]?.[act]?.[pos];
-        if (!rangeData) {
-            rangeData = currentRanges[gType]?.[act]?.[pos] || {};
+        const actions = Object.keys(currentRanges[gType]);
+        // Weight RFI (40%), VS_OPEN (45%), VS_3BET (15%) for realistic table frequency
+        let act = actions[Math.floor(Math.random() * actions.length)];
+        if (actions.includes('RFI') && actions.includes('VS_OPEN') && actions.includes('VS_3BET')) {
+            const rAct = Math.random();
+            act = rAct < 0.40 ? 'RFI' : (rAct < 0.85 ? 'VS_OPEN' : 'VS_3BET');
         }
 
-        const pureRaises = [];
+        const allPositions = g.getPositionsForGameType ? g.getPositionsForGameType(gType) : Object.keys(currentRanges[gType][act]);
+        // For VS_OPEN, Hero cannot be UTG (no prior opener)
+        const eligiblePositions = (act === 'VS_OPEN') ? allPositions.filter(p => p !== 'UTG') : allPositions;
+        const pos = eligiblePositions[Math.floor(Math.random() * eligiblePositions.length)];
+
+        let openerPos = null;
+        if (act === 'VS_OPEN' || act === 'VS_3BET') {
+            const validOpp = g.getValidOpponentPositions ? g.getValidOpponentPositions(gType, pos, act) : [];
+            if (validOpp.length > 0) {
+                openerPos = validOpp[Math.floor(Math.random() * validOpp.length)];
+            }
+        }
+
+        // Determine Squid context for this question
+        const squidEnabled = (trainerMode === 'squid_dynamic') ? true : g.squidEnabled;
+        const tableSize = g.getTableSize ? g.getTableSize(gType) : 10;
+        const squidCount = Math.min(Math.max(1, g.squidCount || 8), tableSize - 1);
+        let heroHasSquid = g.heroHasSquid;
+        let openerHasSquid = g.openerHasSquid;
+        let squidRemaining = Math.min(Math.max(1, g.squidRemaining || 4), squidCount);
+
+        if (squidEnabled && trainerMode !== 'squid_locked') {
+            // Randomize remaining squids (1..squidCount) & safe status with bias toward hunting spots
+            squidRemaining = 1 + Math.floor(Math.random() * squidCount);
+            heroHasSquid = Math.random() < 0.32;
+            openerHasSquid = Math.random() < 0.45;
+        }
+
+        const ctx = {
+            gameType: gType,
+            action: act,
+            position: pos,
+            openerPosition: openerPos,
+            squidEnabled,
+            squidCount,
+            squidPenalty: g.squidPenalty,
+            heroHasSquid,
+            openerHasSquid,
+            squidRemaining,
+            startingStack: g.startingStack,
+            bigBlind: g.bigBlind
+        };
+
+        const pureActions = [];
         const pureFolds = [];
         const mixedHands = [];
+        const stratCache = {};
 
         for (let r1 = 0; r1 < ranks.length; r1++) {
             for (let r2 = 0; r2 < ranks.length; r2++) {
@@ -173,39 +235,75 @@ window.GTOTrainer = {
                 if (r1 === r2) h = ranks[r1] + ranks[r2];
                 else if (r1 < r2) h = ranks[r1] + ranks[r2] + 's';
                 else h = ranks[r2] + ranks[r1] + 'o';
-                
-                const norm = window.GTO.normalizeEntry ? window.GTO.normalizeEntry(rangeData[h]) : { raise: Number(rangeData[h]) || 0, call: 0, fold: 100 - (Number(rangeData[h]) || 0) };
-                if (norm.raise === 100 || norm.call === 100) pureRaises.push(h);
-                else if (norm.fold === 100) pureFolds.push(h);
+
+                const s = g.getHandStrategy(h, ctx);
+                stratCache[h] = s;
+                if (s.raise === 100 || s.call === 100) pureActions.push(h);
+                else if (s.fold === 100) pureFolds.push(h);
                 else mixedHands.push(h);
             }
         }
 
         let targetCategory = [];
         const rand = Math.random();
-        
-        if (rand < 0.6 && mixedHands.length > 0) targetCategory = mixedHands;
-        else if (rand < 0.8 && pureRaises.length > 0) targetCategory = pureRaises;
+
+        if (rand < 0.60 && mixedHands.length > 0) targetCategory = mixedHands;
+        else if (rand < 0.85 && pureActions.length > 0) targetCategory = pureActions;
         else if (pureFolds.length > 0) targetCategory = pureFolds;
-        else targetCategory = [...pureRaises, ...pureFolds, ...mixedHands];
+        else targetCategory = [...pureActions, ...pureFolds, ...mixedHands];
 
         const hand = targetCategory[Math.floor(Math.random() * targetCategory.length)];
-        const norm = window.GTO.normalizeEntry ? window.GTO.normalizeEntry(rangeData[hand]) : { raise: Number(rangeData[hand]) || 0, call: 0, fold: 100 - (Number(rangeData[hand]) || 0) };
+        const strat = stratCache[hand];
+        const metrics = g.getSquidMetrics(ctx);
 
         this.currentQuestion = {
             gameType: gType,
             action: act,
             position: pos,
+            openerPosition: openerPos,
             hand: hand,
-            raisePct: norm.raise,
-            callPct: norm.call,
-            foldPct: norm.fold,
+            raisePct: strat.raise,
+            callPct: strat.call,
+            foldPct: strat.fold,
+            totalEvBB: strat.totalEvBB,
+            totalEvPts: strat.totalEvPts,
+            squidDeltaBB: strat.squidDeltaBB,
+            tacticalHint: strat.tacticalHint,
+            squidMetrics: metrics,
             type: 'preflop'
         };
 
-        const actionNames = { 'RFI': 'RFI', 'VS_OPEN': 'vs Open', 'VS_3BET': 'vs 3-Bet' };
-        document.getElementById('trainer-scenario').textContent = `${gType} | ${pos} | ${actionNames[act]}`;
+        const posLbl = g.getPositionLabel ? g.getPositionLabel(pos) : pos;
+        const oppLbl = openerPos && g.getPositionLabel ? g.getPositionLabel(openerPos) : openerPos;
+        const effBB = (g.startingStack / (g.bigBlind > 0 ? g.bigBlind : 10)).toFixed(0);
+        const tableTag = gType === '10MAX' ? '10-Max' : (gType === '9MAX' ? '9-Max' : (gType === '6MAX' ? '6-Max' : gType));
+
+        let spotText = `${tableTag} (${effBB}BB) | ${posLbl} RFI`;
+        if (act === 'VS_OPEN' && oppLbl) spotText = `${tableTag} (${effBB}BB) | ${posLbl} vs ${oppLbl} Open`;
+        else if (act === 'VS_3BET' && oppLbl) spotText = `${tableTag} (${effBB}BB) | ${posLbl} vs ${oppLbl} 3-Bet`;
+
+        document.getElementById('trainer-scenario').textContent = spotText;
         document.getElementById('trainer-hand-name').textContent = hand;
+
+        // Render Squid Context Pills on Trainer Board
+        if (squidContextEl && metrics.enabled) {
+            const urgentClass = metrics.remaining <= 2 ? 'urgent' : '';
+            const heroPillClass = metrics.heroHasSquid ? 'safe' : 'hunting';
+            const heroPillText = metrics.heroHasSquid ? 'Hero: 已上岸' : 'Hero: 未上岸 (搶魷魚)';
+            let pillsHtml = `
+                <span class="trainer-squid-pill ${urgentClass}">🦑 剩 ${metrics.remaining}/${metrics.totalSquids} 條 (${metrics.unSquiddedPlayers}人搶${metrics.remaining}條 · ${metrics.swingPts.toFixed(0)}點)</span>
+                <span class="trainer-squid-pill ${heroPillClass}">${heroPillText}</span>
+            `;
+            if ((act === 'VS_OPEN' || act === 'VS_3BET') && oppLbl) {
+                const oppPillClass = metrics.openerHasSquid ? 'safe' : 'hunting';
+                const oppPillText = metrics.openerHasSquid
+                    ? `對手 ${oppLbl}: 已上岸 (偏緊)`
+                    : `對手 ${oppLbl}: 未上岸 (偏寬)`;
+                pillsHtml += `<span class="trainer-squid-pill ${oppPillClass}">${oppPillText}</span>`;
+            }
+            squidContextEl.innerHTML = pillsHtml;
+            squidContextEl.classList.remove('hidden');
+        }
 
         const suits = ['♠', '♥', '♦', '♣'];
         let s1 = suits[Math.floor(Math.random() * suits.length)];
@@ -236,24 +334,34 @@ window.GTOTrainer = {
             }
             window.GTO.recordMistake(`Postflop_${this.currentQuestion.street}`, this.currentQuestion.hand, isCorrect);
         } else {
-            const raisePct = this.currentQuestion.raisePct || 0;
-            const callPct = this.currentQuestion.callPct || 0;
-            const foldPct = this.currentQuestion.foldPct !== undefined ? this.currentQuestion.foldPct : (100 - raisePct - callPct);
+            const q = this.currentQuestion;
+            const raisePct = q.raisePct || 0;
+            const callPct = q.callPct || 0;
+            const foldPct = q.foldPct !== undefined ? q.foldPct : (100 - raisePct - callPct);
             const freqSummary = `Raise ${raisePct}% / Call ${callPct}% / Fold ${foldPct}%`;
 
             if (userAction === 'timeout') {
-                correctStr = `Time's up! GTO strategy is ${freqSummary}`;
+                correctStr = `時間到！正確頻率為 ${freqSummary}`;
             } else {
                 const actionMap = { raise: raisePct, call: callPct, fold: foldPct };
                 const chosenPct = actionMap[userAction] || 0;
                 if (chosenPct > 0) isCorrect = true;
-                if (raisePct === 100) correctStr = 'raise 100% of the time';
-                else if (callPct === 100) correctStr = 'call 100% of the time';
-                else if (foldPct === 100) correctStr = 'fold 100% of the time';
-                else correctStr = `mix it up (${freqSummary})`;
+                if (raisePct === 100) correctStr = 'Raise 100%';
+                else if (callPct === 100) correctStr = 'Call 100%';
+                else if (foldPct === 100) correctStr = 'Fold 100%';
+                else correctStr = `混合頻率（${freqSummary}）`;
             }
-            const scenarioId = `${this.currentQuestion.gameType}_${this.currentQuestion.position}_${this.currentQuestion.action}`;
-            window.GTO.recordMistake(scenarioId, this.currentQuestion.hand, isCorrect);
+
+            const evInfo = q.totalEvBB > 0
+                ? `｜EV: +${q.totalEvBB.toFixed(2)} BB (+${q.totalEvPts.toFixed(0)} 點${q.squidDeltaBB > 0 ? `，含魷魚 +${q.squidDeltaBB.toFixed(2)} BB` : ''})`
+                : '';
+            const hintInfo = q.tacticalHint ? ` ${q.tacticalHint}` : '';
+            correctStr = `${correctStr}${evInfo}${hintInfo}`;
+
+            const oppPart = q.openerPosition ? `_vs${q.openerPosition}` : '';
+            const squidPart = q.squidMetrics?.enabled ? `_Squid(${q.squidMetrics.remaining}/${q.squidMetrics.totalSquids})` : '';
+            const scenarioId = `${q.gameType}_${q.position}_${q.action}${oppPart}${squidPart}`;
+            window.GTO.recordMistake(scenarioId, q.hand, isCorrect);
         }
 
         if (isCorrect) {
@@ -281,11 +389,11 @@ window.GTOTrainer = {
         if (isCorrect) {
             feedbackEl.className = 'trainer-feedback correct';
             document.getElementById('feedback-title').textContent = '✅ Correct!';
-            document.getElementById('feedback-desc').textContent = this.currentQuestion.type === 'postflop' ? correctStr : `GTO strategy for ${this.currentQuestion.hand} is to ${correctStr}.`;
+            document.getElementById('feedback-desc').textContent = this.currentQuestion.type === 'postflop' ? correctStr : `${this.currentQuestion.hand} 建議策略：${correctStr}`;
         } else {
             feedbackEl.className = 'trainer-feedback incorrect';
             document.getElementById('feedback-title').textContent = userAction === 'timeout' ? '⏰ Timeout!' : '❌ Incorrect!';
-            document.getElementById('feedback-desc').textContent = this.currentQuestion.type === 'postflop' ? correctStr : `GTO strategy for ${this.currentQuestion.hand} is to ${correctStr}.`;
+            document.getElementById('feedback-desc').textContent = this.currentQuestion.type === 'postflop' ? correctStr : `${this.currentQuestion.hand} 正確策略：${correctStr}`;
         }
     }
 };

@@ -2,8 +2,11 @@ window.GTOEditor = {
     isPainting: false,
     brushRaise: 100,
     brushCall: 0,
+    _initialized: false,
 
     init: function() {
+        if (this._initialized) return;
+        this._initialized = true;
         this.generateEditMatrix();
         this.setupBrushControls();
         document.getElementById('btn-save-range')?.addEventListener('click', () => this.saveCustomRange());
@@ -110,17 +113,16 @@ window.GTOEditor = {
     },
 
     loadRangeIntoEditor: function() {
-        let rangeData = window.GTO.customRanges[window.GTO.currentGameType]?.[window.GTO.currentAction]?.[window.GTO.currentPosition];
-        if (!rangeData) {
-            rangeData = window.GTO.currentRanges[window.GTO.currentGameType]?.[window.GTO.currentAction]?.[window.GTO.currentPosition] || {};
+        const g = window.GTO;
+        const spotLabelEl = document.getElementById('editor-spot-label');
+        if (spotLabelEl && window.GTOStorage) {
+            spotLabelEl.textContent = `編輯中：${window.GTOStorage.getCurrentSpotLabel()}`;
         }
 
         document.querySelectorAll('#edit-matrix .hand-cell').forEach(cell => {
             const hand = cell.dataset.hand;
-            const norm = window.GTO.normalizeEntry
-                ? window.GTO.normalizeEntry(rangeData[hand])
-                : { raise: Number(rangeData[hand]) || 0, call: 0 };
-            this.applyCellVisual(cell, norm.raise, norm.call);
+            const strat = g.getHandStrategy ? g.getHandStrategy(hand) : { raise: 0, call: 0 };
+            this.applyCellVisual(cell, strat.raise, strat.call);
         });
     },
 
@@ -134,13 +136,16 @@ window.GTOEditor = {
             }
         });
 
-        if (!window.GTO.customRanges[window.GTO.currentGameType]) window.GTO.customRanges[window.GTO.currentGameType] = {};
-        if (!window.GTO.customRanges[window.GTO.currentGameType][window.GTO.currentAction]) window.GTO.customRanges[window.GTO.currentGameType][window.GTO.currentAction] = {};
-        window.GTO.customRanges[window.GTO.currentGameType][window.GTO.currentAction][window.GTO.currentPosition] = rangeData;
+        const g = window.GTO;
+        const key = g.getCustomRangeKey ? g.getCustomRangeKey() : g.currentPosition;
+        if (!g.customRanges[g.currentGameType]) g.customRanges[g.currentGameType] = {};
+        if (!g.customRanges[g.currentGameType][g.currentAction]) g.customRanges[g.currentGameType][g.currentAction] = {};
+        g.customRanges[g.currentGameType][g.currentAction][key] = rangeData;
 
-        localStorage.setItem('GTO_CUSTOM_RANGES', JSON.stringify(window.GTO.customRanges));
-        alert('Custom frequency range saved!');
-        window.GTO.triggerUpdate();
+        localStorage.setItem('GTO_CUSTOM_RANGES', JSON.stringify(g.customRanges));
+        const label = window.GTOStorage ? window.GTOStorage.getCurrentSpotLabel() : `${g.currentGameType} ${key}`;
+        alert(`自訂頻率範圍已儲存 (${label})！`);
+        g.triggerUpdate();
     },
 
     clearEditor: function() {

@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&family=Outfit:wght@400;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="styles/index.css?v=20261217c">
+    <link rel="stylesheet" href="styles/index.css?v=20261217d">
 </head>
 <body>
     <header class="app-header">
@@ -21,6 +21,7 @@
             <button class="nav-btn" id="nav-quiz">Quiz</button>
         </nav>
         <div class="user-profile">
+            <button class="header-backup-btn" id="btn-open-backup" title="資料備份、還原與匯入 Solver 範圍">💾 備份 / 匯入</button>
             <div class="avatar">U</div>
         </div>
     </header>
@@ -120,6 +121,20 @@
                     <option value="VS_OPEN">vs Open</option>
                     <option value="VS_3BET">vs 3-Bet</option>
                 </select>
+            </div>
+
+            <!-- Opener / Villain Context (shown for vs Open / vs 3-Bet) -->
+            <div class="control-group opener-panel" id="opener-context-group" style="display: none;">
+                <label id="opener-pos-label">對手開池位置 (Opener)</label>
+                <select class="premium-select" id="opener-position"></select>
+                <div id="opener-squid-group">
+                    <span class="mini-label" style="display: block; margin-top: 6px; margin-bottom: 4px;">對手魷魚狀態</span>
+                    <div class="squid-status-group" style="margin-top: 0;">
+                        <button type="button" class="squid-status-btn opener-squid-btn active" data-opener-squid="hunting">對手未上岸 (寬)</button>
+                        <button type="button" class="squid-status-btn opener-squid-btn" data-opener-squid="safe">對手已上岸 (緊)</button>
+                    </div>
+                </div>
+                <div class="squid-summary" id="opener-note"></div>
             </div>
 
             <!-- Mini Poker Table Graphic -->
@@ -230,7 +245,12 @@
                 <div class="trainer-header">
                     <h2>Trainer Mode</h2>
                     <div class="header-stats">
-                        <select class="premium-select" id="trainer-timer-setting" style="margin-right: 16px; padding: 4px 12px; font-size: 13px; min-width: 130px; height: 32px; background-color: var(--bg-main);">
+                        <select class="premium-select" id="trainer-mode-select" style="padding: 4px 28px 4px 10px; font-size: 13px; min-width: 195px; height: 34px; background-color: var(--bg-main);">
+                            <option value="squid_dynamic" selected>🦑 魷魚實戰 (隨機局勢)</option>
+                            <option value="squid_locked">🔒 鎖定左側魷魚設定</option>
+                            <option value="all_random">🎲 全部隨機 (含 Postflop)</option>
+                        </select>
+                        <select class="premium-select" id="trainer-timer-setting" style="padding: 4px 28px 4px 10px; font-size: 13px; min-width: 130px; height: 34px; background-color: var(--bg-main);">
                             <option value="smart">Smart Adaptive</option>
                             <option value="100">10s (Blitz)</option>
                             <option value="300">30s (Standard)</option>
@@ -250,6 +270,7 @@
                         <div class="timer-bar" id="timer-bar"></div>
                     </div>
                     <div class="scenario-badge" id="trainer-scenario">Scenario...</div>
+                    <div class="trainer-squid-context hidden" id="trainer-squid-context"></div>
                     
                     <div class="playing-cards board-cards hidden" id="trainer-board">
                         <!-- Flop/Turn/River cards injected by JS -->
@@ -314,8 +335,13 @@
 
                 <div class="analysis-header" style="border-top: 1px solid var(--border-color); padding-top: 32px; flex-direction: column; align-items: flex-start; gap: 12px; width: 100%; max-width: 700px;">
                     <div style="display: flex; justify-content: space-between; align-items: center; width: 100%; flex-wrap: wrap; gap: 10px;">
-                        <h2>Custom Frequency Editor (頻率配置編輯器)</h2>
+                        <div>
+                            <h2>Custom Frequency Editor (頻率配置編輯器)</h2>
+                            <div class="mini-label" id="editor-spot-label" style="margin-top: 4px;">編輯中：10MAX · BTN RFI</div>
+                        </div>
                         <div class="editor-controls">
+                            <button class="action-btn" id="btn-editor-import-solver">匯入 Solver</button>
+                            <button class="action-btn" id="btn-editor-export-csv">匯出 CSV</button>
                             <button class="action-btn" id="btn-save-range">Save Range</button>
                             <button class="action-btn" id="btn-clear-range">Clear</button>
                         </div>
@@ -347,6 +373,44 @@
 
         </section>
         
+        <!-- Backup & Solver Import Modal -->
+        <div class="modal-backdrop hidden" id="backup-modal">
+            <div class="backup-modal-card">
+                <div class="backup-modal-header">
+                    <h3>💾 資料備份 / 還原 &amp; Solver 範圍匯入</h3>
+                    <button class="modal-close-btn" id="btn-close-backup" title="關閉">✕</button>
+                </div>
+                <div class="backup-data-summary" id="backup-data-summary"></div>
+
+                <div class="backup-section">
+                    <h4>1. 完整資料備份與還原（JSON）</h4>
+                    <p class="backup-desc">包含所有自訂範圍、錯題熱力圖、筆記、買入與魷魚規則設定，避免換瀏覽器或清快取遺失資料。</p>
+                    <div class="backup-btn-row">
+                        <button class="backup-btn primary" id="btn-export-backup-json">⬇️ 匯出完整備份 (.json)</button>
+                        <button class="backup-btn secondary" id="btn-import-backup-json">⬆️ 匯入備份檔 (.json)</button>
+                        <input type="file" id="input-import-backup-json" accept=".json,application/json" style="display:none;">
+                    </div>
+                </div>
+
+                <div class="backup-section">
+                    <h4>2. 匯出目前範圍 / 匯入真實 Solver 範圍（CSV / JSON / PioSOLVER）</h4>
+                    <p class="backup-desc" id="solver-target-spot">匯入目標局勢：10MAX · BTN RFI</p>
+                    <div class="backup-btn-row" style="margin-bottom: 10px;">
+                        <button class="backup-btn secondary" id="btn-export-range-csv">📊 匯出目前範圍 (.csv)</button>
+                        <button class="backup-btn secondary" id="btn-export-range-json">📄 匯出目前範圍 (.json)</button>
+                        <button class="backup-btn accent" id="btn-import-solver-file">📂 選擇 CSV / JSON / TXT 檔匯入</button>
+                        <input type="file" id="input-import-solver-file" accept=".csv,.json,.txt,text/csv,application/json,text/plain" style="display:none;">
+                    </div>
+                    <textarea id="solver-import-textarea" class="solver-textarea" rows="5" placeholder="也可直接貼上 Solver 範圍文字，支援格式：&#10;• CSV：Hand,Raise,Call,Fold (例如 AKs,75,25,0)&#10;• PioSOLVER / GTO Wizard：AA:1,KK:1,AKs:0.75,AQs:65/35,QJs:0.5&#10;• JSON：{&quot;AA&quot;:{&quot;raise&quot;:100,&quot;call&quot;:0}, &quot;AQs&quot;:{&quot;raise&quot;:65,&quot;call&quot;:35}}"></textarea>
+                    <div class="backup-btn-row" style="margin-top: 8px; justify-content: flex-end;">
+                        <button class="backup-btn primary" id="btn-apply-solver-text">套用並儲存至目前局勢</button>
+                    </div>
+                </div>
+
+                <div class="backup-status-msg" id="backup-status-msg"></div>
+            </div>
+        </div>
+
         <!-- Floating Notes Widget -->
         <button class="floating-btn" id="btn-toggle-notes" title="Study Scratchpad">📝</button>
         <div class="notes-panel" id="notes-panel">
@@ -359,16 +423,17 @@
     </main>
 
     <!-- Data -->
-    <script src="data/preflop_ranges.js?v=20261217c"></script>
-    <script src="data/postflop_scenarios.js?v=20261217c"></script>
+    <script src="data/preflop_ranges.js?v=20261217d"></script>
+    <script src="data/postflop_scenarios.js?v=20261217d"></script>
     
     <!-- Modules -->
-    <script src="src/core.js?v=20261217c"></script>
-    <script src="src/viewer.js?v=20261217c"></script>
-    <script src="src/editor.js?v=20261217c"></script>
-    <script src="src/analysis.js?v=20261217c"></script>
-    <script src="src/trainer.js?v=20261217c"></script>
-    <script src="src/quiz.js?v=20261217c"></script>
-    <script src="src/notes.js?v=20261217c"></script>
+    <script src="src/core.js?v=20261217d"></script>
+    <script src="src/viewer.js?v=20261217d"></script>
+    <script src="src/editor.js?v=20261217d"></script>
+    <script src="src/storage.js?v=20261217d"></script>
+    <script src="src/analysis.js?v=20261217d"></script>
+    <script src="src/trainer.js?v=20261217d"></script>
+    <script src="src/quiz.js?v=20261217d"></script>
+    <script src="src/notes.js?v=20261217d"></script>
 </body>
 </html>
