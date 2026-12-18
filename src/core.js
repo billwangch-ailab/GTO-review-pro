@@ -28,6 +28,7 @@ window.GTO = {
         if (window.GTOViewer) window.GTOViewer.init();
         if (window.GTOEditor) window.GTOEditor.init();
         if (window.GTOStorage) window.GTOStorage.init();
+        if (window.GTOCheatSheet) window.GTOCheatSheet.init();
         
         this.setupNavigation();
         this.setupEventListeners();
@@ -962,7 +963,7 @@ window.GTO = {
     },
 
     setupNavigation: function() {
-        const views = ['viewer', 'trainer', 'analysis', 'quiz'];
+        const views = ['viewer', 'trainer', 'analysis', 'quiz', 'cheatsheet'];
         const leftPanel = document.querySelector('.left-panel');
 
         views.forEach(v => {
@@ -978,11 +979,12 @@ window.GTO = {
                 document.getElementById(`${v}-view`)?.classList.remove('hidden');
 
                 if (leftPanel) {
-                    leftPanel.classList.toggle('panel-inactive', v === 'trainer' || v === 'quiz');
+                    leftPanel.classList.toggle('panel-inactive', v === 'trainer' || v === 'quiz' || v === 'cheatsheet');
                 }
 
                 if (v === 'trainer' && window.GTOTrainer) window.GTOTrainer.generateQuestion();
                 if (v === 'quiz' && window.GTOQuiz) window.GTOQuiz.generateQuestion();
+                if (v === 'cheatsheet' && window.GTOCheatSheet) window.GTOCheatSheet.init();
                 if (v === 'analysis') {
                     if (window.GTOAnalysis) window.GTOAnalysis.renderReport();
                     if (window.GTOEditor) window.GTOEditor.loadRangeIntoEditor();
