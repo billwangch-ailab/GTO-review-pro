@@ -37,6 +37,8 @@ window.GTO = {
         this.ensureValidOpponentPosition();
         this.updateOpenerUI();
         this.updateSquidUI();
+        this.setupMobileSetupToggle();
+        this.updateMobileSetupSummary();
         if (window.GTOViewer) window.GTOViewer.updateUI();
     },
 
@@ -45,29 +47,11 @@ window.GTO = {
             if (!window.PREFLOP_RANGES) throw new Error('No PREFLOP_RANGES');
             this.currentRanges = window.PREFLOP_RANGES;
             
-            const cloneAndTighten = (baseObj, factor) => {
-                const copy = JSON.parse(JSON.stringify(baseObj));
-                for (let act in copy) {
-                    for (let pos in copy[act]) {
-                        for (let hand in copy[act][pos]) {
-                            let v = copy[act][pos][hand];
-                            if (v === 100 && factor < 0.9 && (hand.includes('o') || hand.includes('s'))) {
-                                // Just a simple mock logic to tighten
-                                copy[act][pos][hand] = Math.random() < factor ? 100 : 50;
-                            } else if (v === 50) {
-                                copy[act][pos][hand] = Math.random() < factor ? 50 : 0;
-                            }
-                        }
-                    }
-                }
-                return copy;
-            };
-
-            if (!this.currentRanges['MTT_40BB'] && this.currentRanges['6MAX']) {
-                this.currentRanges['MTT_40BB'] = cloneAndTighten(this.currentRanges['6MAX'], 0.8);
+            if (!this.currentRanges['MTT_40BB'] && this.currentRanges['9MAX']) {
+                this.currentRanges['MTT_40BB'] = JSON.parse(JSON.stringify(this.currentRanges['9MAX']));
             }
-            if (!this.currentRanges['MTT_20BB'] && this.currentRanges['6MAX']) {
-                this.currentRanges['MTT_20BB'] = cloneAndTighten(this.currentRanges['6MAX'], 0.5);
+            if (!this.currentRanges['MTT_20BB'] && this.currentRanges['9MAX']) {
+                this.currentRanges['MTT_20BB'] = JSON.parse(JSON.stringify(this.currentRanges['9MAX']));
             }
             if (!this.currentRanges['10MAX']) {
                 const base = this.currentRanges['9MAX'] || this.currentRanges['6MAX'];
@@ -350,7 +334,7 @@ window.GTO = {
         if (remLabel) {
             remLabel.textContent = `剩 ${m.remaining} / ${m.totalSquids} 條 (${m.unSquiddedPlayers} 人搶 ${m.remaining} 條)`;
         }
-        document.querySelectorAll('.squid-status-btn').forEach(btn => {
+        document.querySelectorAll('.squid-status-btn[data-squid-status]').forEach(btn => {
             const isSafe = btn.dataset.squidStatus === 'safe';
             btn.classList.toggle('active', isSafe === m.heroHasSquid);
         });
@@ -431,7 +415,7 @@ window.GTO = {
 
         const rangeData = this.getRangeData({ gameType, action, position: pos, openerPosition: openerPos });
         const rawEntry = rangeData[hand];
-        const isCustomObject = rawEntry && typeof rawEntry === 'object';
+        const isCustomRange = this.hasCustomRange({ gameType, action, position: pos, openerPosition: openerPos });
         const base = this.normalizeEntry(rawEntry);
         let raise = base.raise;
         let call = base.call;
@@ -469,7 +453,7 @@ window.GTO = {
         let totalOppShift = 0;
 
         // Realistic poker GTO approximation for VS_OPEN spots (3-Bet vs Call vs Fold)
-        if (!isCustomObject && action === 'VS_OPEN') {
+        if (!isCustomRange && action === 'VS_OPEN') {
             const isBB = pos === 'BB';
             const isBTN = pos === 'BTN';
 
@@ -576,7 +560,7 @@ window.GTO = {
                     }
                 }
             }
-        } else if (!isCustomObject && action === 'VS_3BET' && openerPos && m.enabled && m.swingPts > 0) {
+        } else if (!isCustomRange && action === 'VS_3BET' && openerPos && m.enabled && m.swingPts > 0) {
             const oppIntensity = 0.35 + m.loseProb * 0.85;
             if (!m.openerHasSquid) {
                 // Villain hasn't got a squid -> 3-bets lighter to grab pot -> defend slightly wider
@@ -607,7 +591,7 @@ window.GTO = {
 
         let squidDeltaBB = 0;
 
-        if (m.enabled && m.swingPts > 0 && !isCustomObject) {
+        if (m.enabled && m.swingPts > 0 && !isCustomRange) {
             const stackRatio = m.swingPts / Math.max(100, startingStack);
             const pressure = Math.min(1.6, (0.35 + m.loseProb * 1.15) * (stackRatio / 0.25));
 
@@ -646,7 +630,7 @@ window.GTO = {
                     call = Math.min(100 - raise, call + shiftToCall);
                 }
             }
-        } else if (m.enabled && m.swingPts > 0 && isCustomObject) {
+        } else if (m.enabled && m.swingPts > 0 && isCustomRange) {
             // Preserve custom frequencies verbatim, still estimate Squid EV bonus
             if (!m.heroHasSquid && (raise + call > 0)) {
                 const winPotChance = Math.min(0.65, (strength / 100) * 0.42 * posMult);
@@ -693,7 +677,7 @@ window.GTO = {
                 : `已上岸：避開高波動邊緣開池，專注抓未上岸對手的過度詐唬。`;
         }
 
-        return { raise, call, fold, baseEvBB, squidDeltaBB, totalEvBB, totalEvPts, equity, isCustom: isCustomObject, tacticalHint };
+        return { raise, call, fold, baseEvBB, squidDeltaBB, totalEvBB, totalEvPts, equity, isCustom: isCustomRange, tacticalHint };
     },
 
     loadCustomRanges: function() {
@@ -734,6 +718,19 @@ window.GTO = {
             return `${pos}_vs_${opp}`;
         }
         return pos;
+    },
+
+    hasCustomRange: function(overrides) {
+        const o = overrides || {};
+        const gt = o.gameType || this.currentGameType;
+        const act = o.action || this.currentAction;
+        const pos = o.position || this.currentPosition;
+        const opp = o.openerPosition !== undefined ? o.openerPosition : this.openerPosition;
+
+        const specificKey = this.getCustomRangeKey(pos, act, opp);
+        if (this.customRanges[gt]?.[act]?.[specificKey]) return true;
+        if (specificKey !== pos && this.customRanges[gt]?.[act]?.[pos]) return true;
+        return false;
     },
 
     getRangeData: function(overrides) {
@@ -853,7 +850,7 @@ window.GTO = {
             }
         });
 
-        document.querySelectorAll('.squid-status-btn').forEach(btn => {
+        document.querySelectorAll('.squid-status-btn[data-squid-status]').forEach(btn => {
             btn.addEventListener('click', () => {
                 this.heroHasSquid = btn.dataset.squidStatus === 'safe';
                 this.saveSquidSettings();
@@ -920,7 +917,44 @@ window.GTO = {
         });
     },
 
+    setupMobileSetupToggle: function() {
+        const toggleBtn = document.getElementById('btn-toggle-setup');
+        const leftPanel = document.querySelector('.left-panel');
+        const arrow = document.getElementById('setup-toggle-arrow');
+        if (!toggleBtn || !leftPanel) return;
+
+        // Default collapsed on narrow screens so the 13x13 matrix is immediately visible
+        const setCollapsed = (collapsed) => {
+            leftPanel.classList.toggle('is-collapsed', collapsed);
+            toggleBtn.setAttribute('aria-expanded', String(!collapsed));
+            if (arrow) arrow.textContent = collapsed ? '展開 ▼' : '收合 ▲';
+        };
+
+        if (window.innerWidth <= 960) {
+            setCollapsed(true);
+        }
+
+        toggleBtn.addEventListener('click', () => {
+            const isNowCollapsed = !leftPanel.classList.contains('is-collapsed');
+            setCollapsed(isNowCollapsed);
+        });
+    },
+
+    updateMobileSetupSummary: function() {
+        const el = document.getElementById('mobile-setup-summary');
+        if (!el) return;
+        const pos = this.getPositionLabel ? this.getPositionLabel(this.currentPosition) : this.currentPosition;
+        const effBB = this.getEffectiveBB ? Math.round(this.getEffectiveBB()) : 80;
+        const gtShort = { '10MAX': '10M', '9MAX': '9M', '6MAX': '6M', 'MTT_20BB': '20BB', 'MTT_40BB': '40BB' };
+        const actMap = { RFI: 'RFI', VS_OPEN: 'vsO', VS_3BET: 'vs3B' };
+        const actLabel = actMap[this.currentAction] || this.currentAction;
+        const m = this.getSquidMetrics ? this.getSquidMetrics() : null;
+        const squidStr = m && m.enabled ? ` · 🦑${m.remaining}/${m.totalSquids}` : '';
+        el.textContent = `${gtShort[this.currentGameType] || this.currentGameType} · ${effBB}BB · ${pos} ${actLabel}${squidStr}`;
+    },
+
     triggerUpdate: function() {
+        this.updateMobileSetupSummary();
         if (window.GTOViewer) window.GTOViewer.updateUI();
         if (window.GTOEditor && !document.getElementById('analysis-view').classList.contains('hidden')) {
             window.GTOEditor.loadRangeIntoEditor();
@@ -943,12 +977,8 @@ window.GTO = {
                 btn.classList.add('active');
                 document.getElementById(`${v}-view`)?.classList.remove('hidden');
 
-                if (v === 'trainer' || v === 'quiz') {
-                    leftPanel.style.opacity = '0.3';
-                    leftPanel.style.pointerEvents = 'none';
-                } else {
-                    leftPanel.style.opacity = '1';
-                    leftPanel.style.pointerEvents = 'auto';
+                if (leftPanel) {
+                    leftPanel.classList.toggle('panel-inactive', v === 'trainer' || v === 'quiz');
                 }
 
                 if (v === 'trainer' && window.GTOTrainer) window.GTOTrainer.generateQuestion();

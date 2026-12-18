@@ -205,6 +205,7 @@ window.GTOViewer = {
     showDetails: function(hand) {
         const details = document.getElementById('hover-details');
         if (!details) return;
+        details.style.opacity = '';
         details.classList.add('visible');
         
         const handTitle = document.querySelector('.hover-hand');

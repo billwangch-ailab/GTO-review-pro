@@ -106,6 +106,32 @@ window.GTOEditor = {
 
         document.addEventListener('mouseup', () => this.isPainting = false);
         document.addEventListener('mouseleave', () => this.isPainting = false);
+
+        // Touch drag-painting support for mobile devices
+        container.addEventListener('touchstart', (e) => {
+            const touch = e.touches[0];
+            if (!touch) return;
+            const target = document.elementFromPoint(touch.clientX, touch.clientY)?.closest('.hand-cell');
+            if (target && container.contains(target)) {
+                e.preventDefault();
+                this.isPainting = true;
+                this.paintCell(target);
+            }
+        }, { passive: false });
+
+        container.addEventListener('touchmove', (e) => {
+            if (!this.isPainting) return;
+            const touch = e.touches[0];
+            if (!touch) return;
+            e.preventDefault();
+            const target = document.elementFromPoint(touch.clientX, touch.clientY)?.closest('.hand-cell');
+            if (target && container.contains(target)) {
+                this.paintCell(target);
+            }
+        }, { passive: false });
+
+        container.addEventListener('touchend', () => { this.isPainting = false; });
+        container.addEventListener('touchcancel', () => { this.isPainting = false; });
     },
 
     paintCell: function(cell) {

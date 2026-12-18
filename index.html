@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&family=Outfit:wght@400;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="styles/index.css?v=20261217d">
+    <link rel="stylesheet" href="styles/index.css?v=20261217g">
 </head>
 <body>
     <header class="app-header">
@@ -30,8 +30,15 @@
         <!-- Left Panel: Settings & Table -->
         <section class="left-panel">
             <div class="panel-header">
-                <h2>Situation Setup</h2>
+                <div class="panel-header-top">
+                    <h2>Situation Setup</h2>
+                    <button type="button" class="mobile-setup-toggle" id="btn-toggle-setup" aria-expanded="true">
+                        <span class="mobile-setup-summary" id="mobile-setup-summary">10-Max · 80BB · BTN</span>
+                        <span class="toggle-arrow" id="setup-toggle-arrow">收合 ▲</span>
+                    </button>
+                </div>
             </div>
+            <div class="left-panel-body" id="left-panel-body">
             
             <div class="control-group">
                 <label>Game Type</label>
@@ -159,6 +166,7 @@
                     <div class="seat bb" data-pos="BB">BB</div>
                 </div>
             </div>
+            </div>
         </section>
 
         <!-- Right Panel -->
@@ -171,8 +179,8 @@
                         <h2 id="current-range-title">BTN RFI Range</h2>
                         <p class="subtitle" id="range-subtitle">100BB Effective, 2.5bb Open Size</p>
                     </div>
-                    <div class="range-stats" style="display: flex; align-items: center; gap: 10px;">
-                        <select class="premium-select" id="cell-display-mode" style="padding: 6px 10px; font-size: 12px; width: auto;">
+                    <div class="range-stats">
+                        <select class="premium-select cell-mode-select" id="cell-display-mode">
                             <option value="ev_bb" selected>格子顯示：EV (BB)</option>
                             <option value="ev_pts">格子顯示：EV (點數)</option>
                             <option value="freq">格子顯示：進池 %</option>
@@ -245,16 +253,16 @@
                 <div class="trainer-header">
                     <h2>Trainer Mode</h2>
                     <div class="header-stats">
-                        <select class="premium-select" id="trainer-mode-select" style="padding: 4px 28px 4px 10px; font-size: 13px; min-width: 195px; height: 34px; background-color: var(--bg-main);">
+                        <select class="premium-select trainer-select trainer-mode-select" id="trainer-mode-select">
                             <option value="squid_dynamic" selected>🦑 魷魚實戰 (隨機局勢)</option>
                             <option value="squid_locked">🔒 鎖定左側魷魚設定</option>
                             <option value="all_random">🎲 全部隨機 (含 Postflop)</option>
                         </select>
-                        <select class="premium-select" id="trainer-timer-setting" style="padding: 4px 28px 4px 10px; font-size: 13px; min-width: 130px; height: 34px; background-color: var(--bg-main);">
-                            <option value="smart">Smart Adaptive</option>
-                            <option value="100">10s (Blitz)</option>
+                        <select class="premium-select trainer-select trainer-timer-select" id="trainer-timer-setting">
+                            <option value="600" selected>60s (Thinker)</option>
                             <option value="300">30s (Standard)</option>
-                            <option value="600">60s (Thinker)</option>
+                            <option value="100">10s (Blitz)</option>
+                            <option value="smart">Smart Adaptive</option>
                             <option value="999999">Infinite</option>
                         </select>
                         <div class="streak-board hidden" id="streak-board">
@@ -347,7 +355,7 @@
                         </div>
                     </div>
                     <div class="freq-brush-bar">
-                        <select class="premium-select" id="edit-action" style="min-width: 185px;">
+                        <select class="premium-select edit-action-select" id="edit-action">
                             <option value="100,0">Raise 100%</option>
                             <option value="75,0">Raise 75% / Fold 25%</option>
                             <option value="50,50">Raise 50% / Call 50%</option>
@@ -423,17 +431,17 @@
     </main>
 
     <!-- Data -->
-    <script src="data/preflop_ranges.js?v=20261217d"></script>
-    <script src="data/postflop_scenarios.js?v=20261217d"></script>
+    <script src="data/preflop_ranges.js?v=20261217g"></script>
+    <script src="data/postflop_scenarios.js?v=20261217g"></script>
     
     <!-- Modules -->
-    <script src="src/core.js?v=20261217d"></script>
-    <script src="src/viewer.js?v=20261217d"></script>
-    <script src="src/editor.js?v=20261217d"></script>
-    <script src="src/storage.js?v=20261217d"></script>
-    <script src="src/analysis.js?v=20261217d"></script>
-    <script src="src/trainer.js?v=20261217d"></script>
-    <script src="src/quiz.js?v=20261217d"></script>
-    <script src="src/notes.js?v=20261217d"></script>
+    <script src="src/core.js?v=20261217g"></script>
+    <script src="src/viewer.js?v=20261217g"></script>
+    <script src="src/editor.js?v=20261217g"></script>
+    <script src="src/storage.js?v=20261217g"></script>
+    <script src="src/analysis.js?v=20261217g"></script>
+    <script src="src/trainer.js?v=20261217g"></script>
+    <script src="src/quiz.js?v=20261217g"></script>
+    <script src="src/notes.js?v=20261217g"></script>
 </body>
 </html>

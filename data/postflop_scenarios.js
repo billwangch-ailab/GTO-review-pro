@@ -28,7 +28,7 @@ window.POSTFLOP_SCENARIOS = [
         type: 'postflop',
         street: 'River',
         scenario: 'Action checked through on turn. River pairs the board.',
-        board: ['Q♥', 'J♥', '4♣', '4♠', '4♦'],
+        board: ['Q♥', 'J♥', '9♣', '4♠', '4♦'],
         hand: 'A♠K♠',
         pot: 8.0,
         facingBet: 0,

@@ -11,6 +11,8 @@ window.GTOTrainer = {
         if (this._initialized) return;
         this._initialized = true;
 
+        this.loadSettings();
+
         document.getElementById('btn-next')?.addEventListener('click', () => this.generateQuestion());
         document.getElementById('btn-bet')?.addEventListener('click', () => this.submitAnswer('bet'));
         document.getElementById('btn-check')?.addEventListener('click', () => this.submitAnswer('check'));
@@ -19,6 +21,7 @@ window.GTOTrainer = {
         document.getElementById('btn-fold')?.addEventListener('click', () => this.submitAnswer('fold'));
         
         document.getElementById('trainer-timer-setting')?.addEventListener('change', () => {
+            this.saveSettings();
             const controls = document.querySelector('.trainer-controls');
             if (controls && !controls.classList.contains('hidden')) {
                 this.startTimer();
@@ -26,6 +29,7 @@ window.GTOTrainer = {
         });
 
         document.getElementById('trainer-mode-select')?.addEventListener('change', () => {
+            this.saveSettings();
             this.generateQuestion();
         });
 
@@ -66,11 +70,43 @@ window.GTOTrainer = {
         });
     },
 
+    loadSettings: function() {
+        const timerEl = document.getElementById('trainer-timer-setting');
+        const modeEl = document.getElementById('trainer-mode-select');
+        let timerVal = '600'; // Default: 60s (Thinker)
+        let modeVal = 'squid_dynamic';
+
+        const saved = localStorage.getItem('GTO_TRAINER_SETTINGS');
+        if (saved) {
+            try {
+                const parsed = JSON.parse(saved);
+                if (parsed.timerSetting && timerEl && [...timerEl.options].some(o => o.value === String(parsed.timerSetting))) {
+                    timerVal = String(parsed.timerSetting);
+                }
+                if (parsed.trainerMode && modeEl && [...modeEl.options].some(o => o.value === String(parsed.trainerMode))) {
+                    modeVal = String(parsed.trainerMode);
+                }
+            } catch (e) {}
+        }
+
+        if (timerEl) timerEl.value = timerVal;
+        if (modeEl) modeEl.value = modeVal;
+    },
+
+    saveSettings: function() {
+        const timerEl = document.getElementById('trainer-timer-setting');
+        const modeEl = document.getElementById('trainer-mode-select');
+        localStorage.setItem('GTO_TRAINER_SETTINGS', JSON.stringify({
+            timerSetting: timerEl ? timerEl.value : '600',
+            trainerMode: modeEl ? modeEl.value : 'squid_dynamic'
+        }));
+    },
+
     startTimer: function() {
         clearInterval(this.timerInterval);
         const timerBar = document.getElementById('timer-bar');
         const timerSettingEl = document.getElementById('trainer-timer-setting');
-        const val = timerSettingEl ? timerSettingEl.value : 'smart';
+        const val = timerSettingEl ? timerSettingEl.value : '600';
         
         let durationTicks;
         if (val === 'smart') {
@@ -182,8 +218,10 @@ window.GTOTrainer = {
         }
 
         const allPositions = g.getPositionsForGameType ? g.getPositionsForGameType(gType) : Object.keys(currentRanges[gType][act]);
-        // For VS_OPEN, Hero cannot be UTG (no prior opener)
-        const eligiblePositions = (act === 'VS_OPEN') ? allPositions.filter(p => p !== 'UTG') : allPositions;
+        // For VS_OPEN, Hero cannot be UTG (no prior opener); for RFI, Hero cannot be BB (BB gets a walk)
+        let eligiblePositions = allPositions;
+        if (act === 'VS_OPEN') eligiblePositions = allPositions.filter(p => p !== 'UTG');
+        else if (act === 'RFI') eligiblePositions = allPositions.filter(p => p !== 'BB');
         const pos = eligiblePositions[Math.floor(Math.random() * eligiblePositions.length)];
 
         let openerPos = null;

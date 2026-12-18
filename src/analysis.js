@@ -93,7 +93,7 @@ window.GTOAnalysis = {
                 html += `
                     <div class="hand-cell" style="flex-direction: column !important; ${bgStyle} border: 1px solid rgba(255,255,255,0.05); position: relative;">
                         <span style="z-index: 10; font-weight: 600;">${hand}</span>
-                        ${text ? `<span style="font-size: 10px; opacity: 0.9; margin-top: -2px; z-index: 10; font-weight: bold;">${text}x</span>` : ''}
+                        ${text ? `<span class="heatmap-count">${text}x</span>` : ''}
                     </div>
                 `;
             }

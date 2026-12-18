@@ -149,7 +149,11 @@ window.GTOStorage = {
             },
             customRanges: g.customRanges || {},
             mistakes: g.mistakes || {},
-            notes: localStorage.getItem('GTO_NOTES') || ''
+            notes: localStorage.getItem('GTO_NOTES') || '',
+            trainerSettings: (() => {
+                try { return JSON.parse(localStorage.getItem('GTO_TRAINER_SETTINGS') || 'null'); }
+                catch (e) { return null; }
+            })()
         };
 
         const filename = `gto-review-pro-backup-${this.getDateStamp()}.json`;
@@ -207,6 +211,12 @@ window.GTOStorage = {
                     localStorage.setItem('GTO_NOTES', parsed.notes);
                     const notesArea = document.getElementById('notes-textarea');
                     if (notesArea) notesArea.value = parsed.notes;
+                }
+                if (parsed.trainerSettings && typeof parsed.trainerSettings === 'object') {
+                    localStorage.setItem('GTO_TRAINER_SETTINGS', JSON.stringify(parsed.trainerSettings));
+                    if (window.GTOTrainer && window.GTOTrainer.loadSettings) {
+                        window.GTOTrainer.loadSettings();
+                    }
                 }
 
                 g.updateStackUI();
