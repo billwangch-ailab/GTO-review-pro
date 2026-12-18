@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&family=Outfit:wght@400;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="styles/index.css?v=20261217b">
+    <link rel="stylesheet" href="styles/index.css?v=20261217c">
 </head>
 <body>
     <header class="app-header">
@@ -156,9 +156,14 @@
                         <h2 id="current-range-title">BTN RFI Range</h2>
                         <p class="subtitle" id="range-subtitle">100BB Effective, 2.5bb Open Size</p>
                     </div>
-                    <div class="range-stats">
+                    <div class="range-stats" style="display: flex; align-items: center; gap: 10px;">
+                        <select class="premium-select" id="cell-display-mode" style="padding: 6px 10px; font-size: 12px; width: auto;">
+                            <option value="ev_bb" selected>格子顯示：EV (BB)</option>
+                            <option value="ev_pts">格子顯示：EV (點數)</option>
+                            <option value="freq">格子顯示：進池 %</option>
+                        </select>
                         <div class="stat-box">
-                            <span class="stat-label">Frequency</span>
+                            <span class="stat-label">VPIP / Freq</span>
                             <span class="stat-value" id="raise-freq">0.0%</span>
                         </div>
                     </div>
@@ -186,8 +191,11 @@
 
                 <!-- Hover Details Panel -->
                 <div class="hover-details" id="hover-details">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                        <div class="hover-hand" style="margin-bottom: 0;">Select a hand</div>
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-wrap: wrap; gap: 8px;">
+                        <div style="display: flex; align-items: baseline; gap: 10px;">
+                            <div class="hover-hand" style="margin-bottom: 0;">Select a hand</div>
+                            <span class="hover-equity" id="hover-equity">Equity: --%</span>
+                        </div>
                         <div class="hover-ev" id="hover-ev" style="font-size: 14px; font-weight: 700; color: #10B981;">EV: +0.00 BB</div>
                     </div>
                     <div class="hover-squid-note" id="hover-squid-note"></div>
@@ -351,16 +359,16 @@
     </main>
 
     <!-- Data -->
-    <script src="data/preflop_ranges.js?v=20261217b"></script>
-    <script src="data/postflop_scenarios.js?v=20261217b"></script>
+    <script src="data/preflop_ranges.js?v=20261217c"></script>
+    <script src="data/postflop_scenarios.js?v=20261217c"></script>
     
     <!-- Modules -->
-    <script src="src/core.js?v=20261217b"></script>
-    <script src="src/viewer.js?v=20261217b"></script>
-    <script src="src/editor.js?v=20261217b"></script>
-    <script src="src/analysis.js?v=20261217b"></script>
-    <script src="src/trainer.js?v=20261217b"></script>
-    <script src="src/quiz.js?v=20261217b"></script>
-    <script src="src/notes.js?v=20261217b"></script>
+    <script src="src/core.js?v=20261217c"></script>
+    <script src="src/viewer.js?v=20261217c"></script>
+    <script src="src/editor.js?v=20261217c"></script>
+    <script src="src/analysis.js?v=20261217c"></script>
+    <script src="src/trainer.js?v=20261217c"></script>
+    <script src="src/quiz.js?v=20261217c"></script>
+    <script src="src/notes.js?v=20261217c"></script>
 </body>
 </html>

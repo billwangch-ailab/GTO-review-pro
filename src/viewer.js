@@ -1,6 +1,12 @@
 window.GTOViewer = {
+    cellDisplayMode: 'ev_bb',
+
     init: function() {
         this.generateMatrix();
+        document.getElementById('cell-display-mode')?.addEventListener('change', (e) => {
+            this.cellDisplayMode = e.target.value;
+            this.updateUI();
+        });
     },
 
     generateMatrix: function() {
@@ -22,6 +28,7 @@ window.GTOViewer = {
                 cell.dataset.hand = hand;
                 
                 const textSpan = document.createElement('span');
+                textSpan.className = 'cell-hand';
                 textSpan.textContent = hand;
                 cell.appendChild(textSpan);
 
@@ -133,14 +140,30 @@ window.GTOViewer = {
             const pctSpan = cell.querySelector('.cell-pct');
             if (pctSpan) {
                 const activePct = strat.raise + strat.call;
-                if (activePct > 0 && activePct < 100) {
-                    pctSpan.textContent = `${activePct}%`;
-                    pctSpan.style.display = 'block';
-                } else if (strat.raise > 0 && strat.call > 0) {
-                    pctSpan.textContent = `${strat.raise}/${strat.call}`;
-                    pctSpan.style.display = 'block';
+                if (this.cellDisplayMode === 'ev_bb') {
+                    if (strat.totalEvBB > 0) {
+                        pctSpan.textContent = `+${strat.totalEvBB.toFixed(1)}`;
+                        pctSpan.style.display = 'block';
+                    } else {
+                        pctSpan.style.display = 'none';
+                    }
+                } else if (this.cellDisplayMode === 'ev_pts') {
+                    if (strat.totalEvPts > 0) {
+                        pctSpan.textContent = `+${Math.round(strat.totalEvPts)}`;
+                        pctSpan.style.display = 'block';
+                    } else {
+                        pctSpan.style.display = 'none';
+                    }
                 } else {
-                    pctSpan.style.display = 'none';
+                    if (activePct > 0 && activePct < 100) {
+                        pctSpan.textContent = `${activePct}%`;
+                        pctSpan.style.display = 'block';
+                    } else if (strat.raise > 0 && strat.call > 0) {
+                        pctSpan.textContent = `${strat.raise}/${strat.call}`;
+                        pctSpan.style.display = 'block';
+                    } else {
+                        pctSpan.style.display = 'none';
+                    }
                 }
             }
 
@@ -170,6 +193,10 @@ window.GTOViewer = {
         if (handTitle) handTitle.textContent = hand;
 
         const strat = window.GTO.getHandStrategy(hand);
+        const eqEl = document.getElementById('hover-equity');
+        if (eqEl && typeof strat.equity === 'number') {
+            eqEl.textContent = `Equity: ${strat.equity.toFixed(1)}%`;
+        }
         const evEl = document.getElementById('hover-ev');
         if (evEl) {
             evEl.textContent = strat.totalEvBB > 0

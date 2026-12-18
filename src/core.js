@@ -221,17 +221,56 @@ window.GTO = {
     },
 
     getHandStrengthScore: function(hand) {
+        const r1 = this.ranks.indexOf(hand[0]); // 0=A .. 12=2
+        const r2 = this.ranks.indexOf(hand[1]);
+        const isPair = hand.length === 2;
+        const isSuited = hand.endsWith('s');
+        const gap = Math.abs(r1 - r2);
+
+        if (isPair) {
+            // AA=98, KK=94, QQ=90, JJ=85, TT=80, 99=75, 77=67, 55=60, 22=50
+            return Math.max(48, Math.min(98, 98 - r1 * 3.8));
+        }
+
+        // High card value (both cards matter, especially the kicker!)
+        const highVal = 12 - r1;
+        const lowVal = 12 - r2;
+        let score = highVal * 2.5 + lowVal * 2.8; // AK=61.1, A2=30, KQ=55.8, JT=45.2, 76=28.6
+
+        if (isSuited) {
+            score += 16; // Suitedness adds huge postflop playability
+            if (gap === 1 && r1 >= 2 && r1 <= 8) score += 11; // Suited connectors (QJs..65s)
+            else if (gap === 2 && r1 >= 2 && r1 <= 7) score += 6; // Suited 1-gappers
+            if (r1 === 0 && r2 >= 9) score += 12; // Suited wheel Aces (A5s-A2s)
+        } else {
+            // Offsuit broadways get small synergy, offsuit low Aces/Kings get penalized for domination
+            if (r1 <= 3 && r2 <= 4) score += 6; // AKo, AQo, AJo, ATo, KQo, KJo, QJo
+            if (r1 === 0 && r2 >= 5) score -= 9; // Penalize A9o..A2o reverse implied odds
+            if (r1 === 1 && r2 >= 5) score -= 7; // Penalize K9o..K2o
+        }
+
+        return Math.max(5, Math.min(95, score));
+    },
+
+    getRawEquity: function(hand) {
+        // Realistic preflop raw equity (%) vs a random hand
         const r1 = this.ranks.indexOf(hand[0]);
         const r2 = this.ranks.indexOf(hand[1]);
         const isPair = hand.length === 2;
         const isSuited = hand.endsWith('s');
-        let score = (24 - (r1 + r2)) * 2.8;
-        if (isPair) score += 26 - r1 * 0.7;
-        if (isSuited) score += 10;
-        const gap = Math.abs(r1 - r2);
-        if (!isPair && gap <= 2) score += (3 - gap) * 3.5;
-        if (r1 === 0) score += 8; // Ace blocker bonus
-        return Math.max(5, Math.min(100, score));
+
+        if (isPair) {
+            // AA=85.2%, KK=82.4%, QQ=79.9%, JJ=77.5%, TT=75.0%, 77=66.2%, 22=50.3%
+            return Math.max(50.0, Math.min(85.2, 85.2 - r1 * 2.9));
+        }
+
+        const hi = 12 - r1; // 12=A .. 0=2
+        const lo = 12 - r2;
+        let eq = 32.5 + hi * 1.9 + lo * 0.95;
+        if (isSuited) eq += 3.1;
+        if (Math.abs(r1 - r2) <= 2) eq += 1.6;
+        if (r1 === 0 && r2 >= 9) eq += 0.8; // wheel straight equity for A5-A2
+        return Math.max(32.0, Math.min(68.0, eq));
     },
 
     normalizeEntry: function(entry) {
@@ -260,17 +299,68 @@ window.GTO = {
         };
         const posMult = posMultMap[this.currentPosition] || 1.0;
 
-        // Add realistic Call (flat/defend) frequency in VS_OPEN spots when using default ranges
+        // Realistic poker GTO approximation for VS_OPEN spots (3-Bet vs Call vs Fold)
         if (!isCustomObject && this.currentAction === 'VS_OPEN') {
-            if (raise === 50 && call === 0) {
-                // Default 50% hands vs Open are typically mixed 3-Bet / Call
-                raise = this.currentPosition === 'BB' ? 35 : 50;
-                call = this.currentPosition === 'BB' ? 65 : 50;
+            const r1 = this.ranks.indexOf(hand[0]);
+            const r2 = this.ranks.indexOf(hand[1]);
+            const isPair = hand.length === 2;
+            const isSuited = hand.endsWith('s');
+            const gap = Math.abs(r1 - r2);
+            const pos = this.currentPosition;
+            const isBB = pos === 'BB';
+            const isBTN = pos === 'BTN';
+
+            if (raise === 100 && call === 0) {
+                // Separate pure 3-Bet value (AA-QQ, AKs, AKo) from strong hands that mix Call on BTN/BB
+                const isPurePremium = (isPair && r1 <= 2) || (r1 === 0 && r2 === 1); // AA, KK, QQ, AKs, AKo
+                if (!isPurePremium && (isBTN || isBB)) {
+                    if (isPair && r1 <= 4) { // JJ, TT
+                        raise = isBB ? 60 : 75;
+                        call = 100 - raise;
+                    } else if (isSuited && r1 <= 2 && r2 <= 4) { // AQs, KQs, KJs, QJs, QTs
+                        raise = isBB ? 45 : 65;
+                        call = 100 - raise;
+                    } else if (!isSuited && r1 <= 1 && r2 <= 2) { // KQo
+                        raise = isBB ? 25 : 40;
+                        call = isBB ? 75 : 50;
+                    }
+                }
+            } else if (raise === 50 && call === 0) {
+                // Medium pairs (99-55), suited connectors (JTs-76s), AJs/ATs:
+                // Deep-stacked BTN/BB mostly Calls with a balanced 3-Bet frequency!
+                if (isPair && r1 >= 5) { // 99..22
+                    raise = isBB ? 15 : (isBTN ? 20 : 25);
+                    call = isBB ? 85 : (isBTN ? 75 : 50);
+                } else if (isSuited && r1 === 0) { // AJs, ATs
+                    raise = isBB ? 45 : 55;
+                    call = 100 - raise;
+                } else if (isSuited && gap === 1) { // JTs, T9s, 98s, 87s, 76s
+                    raise = isBB ? 20 : (isBTN ? 25 : 30);
+                    call = isBB ? 80 : (isBTN ? 75 : 45);
+                } else {
+                    raise = isBB ? 30 : 40;
+                    call = isBB ? 70 : 60;
+                }
             } else if (raise === 0 && call === 0) {
-                const defendThreshold = this.currentPosition === 'BB' ? 42 : (this.currentPosition === 'BTN' ? 56 : 64);
-                if (strength >= defendThreshold) {
-                    const callRaw = Math.min(100, Math.round(((strength - defendThreshold) * 3.2 + 25) / 5) * 5);
-                    call = callRaw;
+                // Hands not in the tiny legacy 3-bet table that SHOULD defend vs Open!
+                if (hand === 'AQo' || hand === 'AJo') {
+                    raise = isBB ? 30 : (isBTN ? 45 : 35);
+                    call = isBB ? 70 : (isBTN ? 55 : 40);
+                } else if (isSuited && r1 === 0 && r2 >= 9) { // A5s-A2s polarized 3-bet bluffs + calls
+                    raise = isBB ? 35 : (isBTN ? 45 : 30);
+                    call = isBB ? 65 : (isBTN ? 45 : 15);
+                } else if (isPair && r1 >= 9) { // 44, 33, 22 set-mining calls
+                    raise = 0;
+                    call = isBB ? 90 : (isBTN ? 75 : 25);
+                } else if (isSuited && ((r1 <= 2 && r2 <= 5) || (gap === 1 && r1 <= 8))) {
+                    // KTs, Q9s, J9s, 65s, 54s
+                    raise = isBTN ? 20 : (isBB ? 15 : 10);
+                    call = isBB ? 85 : (isBTN ? 65 : 20);
+                } else {
+                    const defendThreshold = isBB ? 48 : (isBTN ? 62 : 70);
+                    if (strength >= defendThreshold) {
+                        call = Math.min(90, Math.round(((strength - defendThreshold) * 3.0 + 20) / 5) * 5);
+                    }
                 }
             }
         }
@@ -296,17 +386,20 @@ window.GTO = {
                 const winPotChance = Math.min(0.65, (strength / 100) * 0.42 * posMult);
                 squidDeltaBB = m.swingBB * winPotChance * (0.12 + 0.35 * m.loseProb);
 
-                if (raise + call === 0 && strength >= 56 - pressure * 14) {
-                    const boost = Math.min(100, Math.round((strength - (54 - pressure * 14)) * 2.6));
+                if (raise + call === 0 && strength >= 58 - pressure * 12) {
+                    const boost = Math.min(85, Math.round((strength - (56 - pressure * 12)) * 2.4));
                     if (this.currentAction === 'RFI') {
                         raise = Math.min(100, Math.round(boost / 5) * 5);
                     } else {
-                        call = Math.min(80, Math.round(boost * 0.7 / 5) * 5);
-                        raise = Math.min(100 - call, Math.round(boost * 0.3 / 5) * 5);
+                        call = Math.min(75, Math.round(boost * 0.75 / 5) * 5);
+                        raise = Math.min(100 - call, Math.round(boost * 0.25 / 5) * 5);
                     }
-                } else if (raise > 0 && raise < 100) {
-                    const add = Math.round(25 * pressure / 5) * 5;
+                } else if (raise > 0 && raise + call < 100) {
+                    const add = Math.round(20 * pressure / 5) * 5;
                     raise = Math.min(100 - call, raise + add);
+                } else if (call > 0 && raise + call < 100) {
+                    const add = Math.round(20 * pressure / 5) * 5;
+                    call = Math.min(100 - raise, call + add);
                 }
             } else {
                 // Already safe (has squid): opponents over-bluff; tighten marginal RFI bluffs, trap/call more vs opens
@@ -327,8 +420,9 @@ window.GTO = {
         const fold = Math.max(0, 100 - raise - call);
         const totalEvBB = (raise + call > 0) ? Math.max(0, baseEvBB + squidDeltaBB) : 0;
         const totalEvPts = totalEvBB * (this.bigBlind > 0 ? this.bigBlind : 10);
+        const equity = this.getRawEquity(hand);
 
-        return { raise, call, fold, baseEvBB, squidDeltaBB, totalEvBB, totalEvPts };
+        return { raise, call, fold, baseEvBB, squidDeltaBB, totalEvBB, totalEvPts, equity };
     },
 
     loadCustomRanges: function() {
