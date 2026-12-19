@@ -3,11 +3,28 @@ window.GTOAnalysis = {
         const btn = document.getElementById('btn-clear-mistakes');
         if (btn) {
             btn.addEventListener('click', () => {
-                if (confirm('Are you sure you want to clear your mistake history?')) {
+                if (confirm('確定要清除所有錯題紀錄嗎？')) {
                     window.GTO.mistakes = {};
                     window.GTO.saveMistakes();
                     this.renderReport();
                 }
+            });
+        }
+
+        const drillBtn = document.getElementById('btn-drill-weakness');
+        if (drillBtn) {
+            drillBtn.addEventListener('click', () => {
+                const mistakesArr = Object.values(window.GTO.mistakes || {}).filter(m => m.mistakes > 0);
+                if (mistakesArr.length === 0) {
+                    alert('目前還沒有錯題紀錄！先到 Trainer 練習幾手，系統就會自動記錄你的弱點。');
+                    return;
+                }
+                const modeSelect = document.getElementById('trainer-mode-select');
+                if (modeSelect) {
+                    modeSelect.value = 'weakness_drill';
+                    if (window.GTOTrainer?.saveSettings) window.GTOTrainer.saveSettings();
+                }
+                document.getElementById('nav-trainer')?.click();
             });
         }
     },

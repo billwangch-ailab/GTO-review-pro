@@ -701,13 +701,14 @@ window.GTO = {
         localStorage.setItem('GTO_MISTAKES', JSON.stringify(this.mistakes));
     },
 
-    recordMistake: function(scenarioId, hand, isCorrect) {
+    recordMistake: function(scenarioId, hand, isCorrect, meta) {
         const key = `${scenarioId}_${hand}`;
         if (!this.mistakes[key]) {
             this.mistakes[key] = { tries: 0, mistakes: 0, hand: hand, scenario: scenarioId };
         }
         this.mistakes[key].tries++;
         if (!isCorrect) this.mistakes[key].mistakes++;
+        if (meta) this.mistakes[key].meta = meta;
         this.saveMistakes();
     },
 

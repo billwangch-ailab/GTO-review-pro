@@ -970,7 +970,7 @@ body {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 40px;
+    gap: 24px;
 }
 
 .trainer-header {
@@ -1030,11 +1030,11 @@ body {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 24px;
+    gap: 18px;
     background: radial-gradient(circle at top, #1E2532 0%, #151A22 100%);
     border: 1px solid var(--border-color);
     border-radius: 24px;
-    padding: 48px;
+    padding: 32px 36px;
     width: 100%;
     box-shadow: 0 20px 40px rgba(0,0,0,0.4);
     overflow: hidden;
@@ -2251,6 +2251,202 @@ body {
 }
 
 /* =========================================
+   Postflop Trainer, Inline 13x13 Review & Weakness Drill
+   ========================================= */
+
+.hand-name.is-scenario-desc {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--text-primary);
+    text-align: center;
+    line-height: 1.55;
+    max-width: 600px;
+}
+
+.trainer-squid-pill.pf-pill {
+    background: rgba(59, 130, 246, 0.14);
+    border-color: rgba(59, 130, 246, 0.45);
+    color: #93C5FD;
+}
+
+.feedback-actions-row {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.review-range-btn {
+    background: rgba(245, 158, 11, 0.15);
+    border: 1px solid rgba(245, 158, 11, 0.5);
+    color: #FCD34D;
+    padding: 12px 20px;
+    font-size: 15px;
+    font-weight: 700;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.review-range-btn:hover {
+    background: rgba(245, 158, 11, 0.28);
+    color: #FFFFFF;
+}
+
+.trainer-review-wrap {
+    margin-top: 18px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border-color);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+}
+
+.trainer-review-header {
+    width: 100%;
+    max-width: 460px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.trainer-review-legend {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 11px;
+    color: var(--text-secondary);
+    font-weight: 600;
+}
+
+.trainer-review-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.trainer-review-legend .dot {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 2px;
+}
+
+.dot-raise { background: var(--color-raise); }
+.dot-call { background: #10B981; }
+.dot-fold { background: var(--color-fold); }
+.dot-target {
+    background: transparent;
+    border: 2px solid #FBBF24;
+}
+
+.trainer-mini-matrix {
+    display: grid;
+    grid-template-columns: repeat(13, 1fr);
+    grid-template-rows: repeat(13, 1fr);
+    gap: 1px;
+    width: 100%;
+    max-width: 460px;
+    aspect-ratio: 1 / 1;
+    background: #000;
+    border: 1px solid #000;
+    border-radius: 6px;
+    overflow: hidden;
+}
+
+.mini-cell {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--color-fold);
+    overflow: hidden;
+    user-select: none;
+}
+
+.mini-cell span {
+    position: relative;
+    z-index: 2;
+    font-size: 10px;
+    font-weight: 700;
+    color: #FFFFFF;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+    line-height: 1;
+}
+
+.mini-cell.is-target-hand {
+    box-shadow: inset 0 0 0 2px #FBBF24, 0 0 8px rgba(251, 191, 36, 0.85);
+    z-index: 5;
+}
+
+.mini-cell.is-target-hand span {
+    color: #FEF08A;
+    font-weight: 800;
+}
+
+.analysis-top-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    width: 100%;
+    max-width: 700px;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.analysis-top-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.drill-weakness-btn {
+    background: linear-gradient(135deg, #F59E0B, #D97706);
+    border: none;
+    color: #FFFFFF;
+    height: 36px;
+    padding: 0 14px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: filter 0.2s;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.drill-weakness-btn:hover {
+    filter: brightness(1.12);
+}
+
+.clear-mistakes-btn {
+    height: 36px !important;
+    font-size: 13px !important;
+    padding: 0 14px !important;
+    background: #EF4444 !important;
+    border: none !important;
+    max-width: none !important;
+    flex: none !important;
+    box-shadow: none !important;
+    border-radius: 8px !important;
+    text-transform: none !important;
+    letter-spacing: 0 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+}
+
+/* =========================================
    Responsive Styles (Tablet & Mobile)
    ========================================= */
 
@@ -2720,6 +2916,36 @@ body {
     .cs-table th,
     .cs-table td {
         padding: 8px 6px;
+    }
+
+    .hand-name.is-scenario-desc {
+        font-size: 14px;
+    }
+
+    .feedback-actions-row {
+        flex-direction: column;
+        width: 100%;
+    }
+
+    .review-range-btn,
+    .next-btn {
+        width: 100%;
+        padding: 11px 14px;
+        font-size: 14px;
+    }
+
+    .mini-cell span {
+        font-size: clamp(7px, 2.05vw, 9.5px);
+    }
+
+    .analysis-top-actions {
+        width: 100%;
+    }
+
+    .drill-weakness-btn,
+    .clear-mistakes-btn {
+        flex: 1 !important;
+        text-align: center;
     }
 
     /* Analysis & Editor Mobile */

@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&family=Outfit:wght@400;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="styles/index.css?v=20261217h">
+    <link rel="stylesheet" href="styles/index.css?v=20261218a">
 </head>
 <body>
     <header class="app-header">
@@ -257,7 +257,9 @@
                         <select class="premium-select trainer-select trainer-mode-select" id="trainer-mode-select">
                             <option value="squid_dynamic" selected>🦑 魷魚實戰 (隨機局勢)</option>
                             <option value="squid_locked">🔒 鎖定左側魷魚設定</option>
-                            <option value="all_random">🎲 全部隨機 (含 Postflop)</option>
+                            <option value="postflop_only">🃏 翻後實戰專練 (25 題)</option>
+                            <option value="weakness_drill">🎯 弱點錯題專刷 (Weakness)</option>
+                            <option value="all_random">🎲 全部隨機 (含翻後)</option>
                         </select>
                         <select class="premium-select trainer-select trainer-timer-select" id="trainer-timer-setting">
                             <option value="600" selected>60s (Thinker)</option>
@@ -302,7 +304,22 @@
                 <div class="trainer-feedback hidden" id="trainer-feedback">
                     <h3 id="feedback-title">Feedback</h3>
                     <p id="feedback-desc">-</p>
-                    <button class="next-btn" id="btn-next">Next Hand</button>
+                    <div class="feedback-actions-row">
+                        <button type="button" class="review-range-btn hidden" id="btn-toggle-review-matrix">🗺️ 查看當下 13×13 範圍圖</button>
+                        <button class="next-btn" id="btn-next">下一題</button>
+                    </div>
+                    <div class="trainer-review-wrap hidden" id="trainer-review-wrap">
+                        <div class="trainer-review-header">
+                            <span id="trainer-review-title">當下局勢範圍對照</span>
+                            <span class="trainer-review-legend">
+                                <span><i class="dot dot-raise"></i>Raise</span>
+                                <span><i class="dot dot-call"></i>Call</span>
+                                <span><i class="dot dot-fold"></i>Fold</span>
+                                <span><i class="dot dot-target"></i>本題手牌</span>
+                            </span>
+                        </div>
+                        <div class="trainer-mini-matrix" id="trainer-review-matrix"></div>
+                    </div>
                 </div>
             </div>
 
@@ -486,9 +503,12 @@
 
             <!-- ANALYSIS MODE -->
             <div id="analysis-view" class="hidden">
-                <div class="analysis-header" style="display: flex; justify-content: space-between; align-items: center; width: 100%; max-width: 700px;">
-                    <h2>Mistake Analysis (Weakness Report)</h2>
-                    <button class="action-btn" id="btn-clear-mistakes" style="font-size: 14px; padding: 6px 12px; background: #EF4444; border: none; max-width: 150px; flex: none; box-shadow: none;">Clear History</button>
+                <div class="analysis-header analysis-top-header">
+                    <h2>Mistake Analysis (弱點分析)</h2>
+                    <div class="analysis-top-actions">
+                        <button type="button" class="drill-weakness-btn" id="btn-drill-weakness">🎯 專刷我的弱點</button>
+                        <button class="action-btn clear-mistakes-btn" id="btn-clear-mistakes">Clear History</button>
+                    </div>
                 </div>
                 <div class="analysis-content" id="analysis-report" style="margin-bottom: 40px; width: 100%; max-width: 700px;">
                     <!-- Injected by JS -->
@@ -584,19 +604,19 @@
     </main>
 
     <!-- Data -->
-    <script src="data/preflop_ranges.js?v=20261217h"></script>
-    <script src="data/postflop_scenarios.js?v=20261217h"></script>
-    <script src="data/cheatsheet_data.js?v=20261217h"></script>
+    <script src="data/preflop_ranges.js?v=20261218a"></script>
+    <script src="data/postflop_scenarios.js?v=20261218a"></script>
+    <script src="data/cheatsheet_data.js?v=20261218a"></script>
     
     <!-- Modules -->
-    <script src="src/core.js?v=20261217h"></script>
-    <script src="src/viewer.js?v=20261217h"></script>
-    <script src="src/editor.js?v=20261217h"></script>
-    <script src="src/storage.js?v=20261217h"></script>
-    <script src="src/analysis.js?v=20261217h"></script>
-    <script src="src/trainer.js?v=20261217h"></script>
-    <script src="src/quiz.js?v=20261217h"></script>
-    <script src="src/cheatsheet.js?v=20261217h"></script>
-    <script src="src/notes.js?v=20261217h"></script>
+    <script src="src/core.js?v=20261218a"></script>
+    <script src="src/viewer.js?v=20261218a"></script>
+    <script src="src/editor.js?v=20261218a"></script>
+    <script src="src/storage.js?v=20261218a"></script>
+    <script src="src/analysis.js?v=20261218a"></script>
+    <script src="src/trainer.js?v=20261218a"></script>
+    <script src="src/quiz.js?v=20261218a"></script>
+    <script src="src/cheatsheet.js?v=20261218a"></script>
+    <script src="src/notes.js?v=20261218a"></script>
 </body>
 </html>
